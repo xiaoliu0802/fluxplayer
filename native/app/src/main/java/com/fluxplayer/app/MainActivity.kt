@@ -4177,7 +4177,6 @@ fun CarDisc(artwork: Any?, playing: Boolean) {
                 Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = Color(0xFF4A5262), modifier = Modifier.size(38.dp))
             }
         }
-        Box(Modifier.size(22.dp).clip(CircleShape).background(Color(0xFF0B0D12)))
     }
 }
 
@@ -4237,10 +4236,8 @@ fun CoverArt(artwork: Any?) {
                 )
             }
         }
-        Box(Modifier.size(26.dp).clip(CircleShape).background(Color(0xFF0B0D12)))
     }
-}
-@Composable
+}@Composable
 fun ThinSeekBar(
     frac: Float,
     color: Color,

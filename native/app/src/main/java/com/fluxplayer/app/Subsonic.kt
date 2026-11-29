@@ -247,8 +247,10 @@ class Subsonic(server: String, private val user: String, pass: String) {
                     if (parsed.isNotEmpty()) groups.add(parsed)
                 }
             }
-            // 同一首歌可能同时有原文和翻译，取行数最多的那一组
-            groups.maxByOrNull { it.size } ?: emptyList()
+            // 同一首歌可能同时有原文和翻译，优先选带时间轴、行数多的那一组
+            groups.maxWithOrNull(
+                compareBy({ g -> if (g.any { it.timeMs > 0L }) 1 else 0 }, { g -> g.size }),
+            ) ?: emptyList()
         }.getOrDefault(emptyList())
         if (structured.isNotEmpty()) return@io distributeLyrics(structured, durationMs)
 

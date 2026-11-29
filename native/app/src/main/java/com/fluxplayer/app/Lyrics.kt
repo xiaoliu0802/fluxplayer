@@ -1,5 +1,12 @@
 package com.fluxplayer.app
 
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+
 data class LyricLine(val timeMs: Long, val text: String)
 
 private val TimeTag = Regex("\\[(\\d{1,2}):(\\d{1,2})(?:[.:](\\d{1,3}))?]")
@@ -88,12 +95,64 @@ object LyricBook {
         title: String,
         durationMs: Long = 0L,
     ): List<LyricLine> {
-        if (api == null || id.isEmpty() || id.startsWith("demo")) return emptyList()
+        if (id.isEmpty() || id.startsWith("demo")) return emptyList()
         cache[id]?.let { return it }
-        val lines = runCatching { api.lyrics(id, artist, title, durationMs) }.getOrDefault(emptyList())
+        val server = runCatching { api?.lyrics(id, artist, title, durationMs) }.getOrNull().orEmpty()
+        val synced = server.size >= 2 && server.any { it.timeMs > 0L }
+        val lines = if (synced) {
+            server
+        } else {
+            // 服务器只有无时间轴的歌词时，用在线歌词库补一份带时间轴的
+            val online = Lrclib.fetch(artist, title, durationMs)
+            if (online.isNotEmpty()) online else server
+        }
         if (lines.isNotEmpty()) cache[id] = lines
         return lines
     }
 
     fun clear() = cache.clear()
+}
+
+/** 歌词兜底源：lrclib.net，公开、免密钥，按歌手+歌名+时长匹配带时间轴的 LRC。 */
+object Lrclib {
+
+    private const val UA = "FluxPlayer/1.6.7 (https://github.com/xiaoliu0802/fluxplayer)"
+
+    private fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
+
+    suspend fun fetch(artist: String, title: String, durationMs: Long): List<LyricLine> =
+        withContext(Dispatchers.IO) {
+            val a = artist.trim()
+            val t = title.trim()
+            if (t.isEmpty()) return@withContext emptyList()
+            runCatching {
+                val url = buildString {
+                    append("https://lrclib.net/api/search?track_name=").append(enc(t))
+                    if (a.isNotEmpty()) append("&artist_name=").append(enc(a))
+                }
+                val conn = URL(url).openConnection() as HttpURLConnection
+                conn.connectTimeout = 6000
+                conn.readTimeout = 9000
+                conn.setRequestProperty("User-Agent", UA)
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                val arr = JSONArray(body)
+                var bestScore = Long.MAX_VALUE
+                var best: String? = null
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val syncedText = o.optString("syncedLyrics")
+                    if (syncedText.isBlank()) continue
+                    val d = o.optLong("duration")
+                    val score = if (durationMs > 0 && d > 0) kotlin.math.abs(d * 1000L - durationMs) else 0L
+                    if (score < bestScore) {
+                        bestScore = score
+                        best = syncedText
+                    }
+                }
+                val text = best ?: return@runCatching emptyList<LyricLine>()
+                // 时长差超过 20 秒就认为不是同一首，宁可不用
+                if (durationMs > 0 && bestScore > 20_000L) return@runCatching emptyList<LyricLine>()
+                parseLrc(text, durationMs)
+            }.getOrDefault(emptyList())
+        }
 }
