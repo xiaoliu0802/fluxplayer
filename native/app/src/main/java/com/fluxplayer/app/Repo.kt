@@ -218,10 +218,22 @@ object Repo {
         return runCatching { a.search(q) }.getOrDefault(SearchHit())
     }
 
-    suspend fun genres(): List<String> {
+    suspend fun genreList(): List<Genre> {
         val a = api ?: return emptyList()
         return runCatching { a.genres() }.getOrDefault(emptyList())
     }
+
+    /** 收藏状态在本地立刻翻转，避免 UI 等一圈网络。 */
+    suspend fun toggleStar(track: Track): Boolean {
+        val a = api ?: return false
+        val on = starredSongs.any { it.id == track.id }
+        if (on) a.unstar(track.id) else a.star(track.id)
+        starredSongs.removeAll { it.id == track.id }
+        if (!on) starredSongs.add(track)
+        return !on
+    }
+
+    fun downloadUrl(track: Track): String? = api?.downloadUrl(track.id)
 
     suspend fun randomSongs(size: Int = 60): List<Track> {
         val a = api ?: return emptyList()

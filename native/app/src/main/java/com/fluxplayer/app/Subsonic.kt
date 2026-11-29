@@ -180,13 +180,31 @@ class Subsonic(server: String, private val user: String, pass: String) {
         SearchHit(songs, albums, artists)
     }
 
-    /** 服务器上的流派标签。 */
-    suspend fun genres(): List<String> = io {
+    /** 服务器上的流派分类（带专辑数、歌曲数）。 */
+    suspend fun genres(): List<Genre> = io {
         val arr = call("getGenres").optJSONObject("genres")?.optJSONArray("genre") ?: JSONArray()
         (0 until arr.length()).mapNotNull { i ->
-            arr.optJSONObject(i)?.optString("value")?.takeIf { it.isNotBlank() }
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val name = o.optString("value").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            Genre(
+                name = name,
+                songCount = o.optInt("songCount"),
+                albumCount = o.optInt("albumCount"),
+            )
         }
     }
+
+    suspend fun star(id: String) = io {
+        call("star", "id" to id)
+        Unit
+    }
+
+    suspend fun unstar(id: String) = io {
+        call("unstar", "id" to id)
+        Unit
+    }
+
+    fun downloadUrl(id: String): String = build("download", "id" to id)
 
     suspend fun randomSongs(size: Int = 60): List<Track> = io {
         val arr = call("getRandomSongs", "size" to size.toString())
@@ -356,6 +374,7 @@ class Subsonic(server: String, private val user: String, pass: String) {
             duration = o.optInt("duration"),
             coverId = cover,
             albumId = o.optString("albumId").takeIf { it.isNotEmpty() },
+            suffix = o.optString("suffix"),
         )
     }
 

@@ -34,4 +34,12 @@ data class Track(
     val coverId: String?,
     val albumId: String?,
     val demoRes: Int? = null,
+    val suffix: String = "",
+)
+
+/** 流派：直接取服务器分类好的数据。 */
+data class Genre(
+    val name: String,
+    val songCount: Int,
+    val albumCount: Int,
 )

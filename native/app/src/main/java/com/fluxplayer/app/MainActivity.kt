@@ -1,9 +1,14 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@file:OptIn(
+    androidx.compose.material3.ExperimentalMaterial3Api::class,
+    androidx.compose.foundation.layout.ExperimentalLayoutApi::class,
+    androidx.compose.foundation.ExperimentalFoundationApi::class,
+)
 
 package com.fluxplayer.app
 
 import android.Manifest
 import android.app.Activity
+import android.app.DownloadManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -12,6 +17,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.view.View
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -27,6 +33,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -152,7 +159,10 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.TextStyle
@@ -200,6 +210,7 @@ sealed interface Screen {
     data object Settings : Screen
     data object Login : Screen
     data object Search : Screen
+    data class Genre(val name: String) : Screen
 }
 
 class MainActivity : ComponentActivity() {
@@ -448,6 +459,15 @@ fun AppRoot(controller: MediaController?) {
                 onArtist = { a ->
                     stack = stack + Screen.Artist(a.id, a.name, a.coverId, a.demoRes)
                 },
+                onGenre = { g ->
+                    stack = stack + Screen.Genre(g.name)
+                },
+            )
+
+            is Screen.Genre -> GenreScreen(
+                name = current.name,
+                controller = controller,
+                onBack = { stack = stack.dropLast(1) },
             )
 
             is Screen.Artist -> ArtistScreen(
@@ -551,49 +571,34 @@ fun SearchScreen(
 ) {
     val c = colors()
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var q by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
     var hit by remember { mutableStateOf<SearchHit?>(null) }
-    var list by remember { mutableStateOf<List<Track>?>(null) }
-    var listTitle by remember { mutableStateOf("") }
-    var genres by remember { mutableStateOf<List<String>>(emptyList()) }
+    var searched by remember { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
 
     LaunchedEffect(Unit) {
-        if (genres.isEmpty()) {
-            val g = runCatching { Repo.genres() }.getOrDefault(emptyList())
-            if (g.isNotEmpty()) {
-                genres = g
-            } else if (Repo.api != null) {
-                genres = listOf("Pop", "Cantopop", "HK-Pop", "Blues", "Electronic", "Rock", "Soundtrack", "Other")
-            }
-        }
+        delay(150)
+        runCatching { focus.requestFocus() }
     }
 
-    fun runSearch() {
+    // 边打边搜：输入停 350ms 直接出结果，不用手动点搜索
+    LaunchedEffect(q) {
         val term = q.trim()
         if (term.isEmpty()) {
-            toast(context, "先输入歌名、专辑或艺术家")
-            return
-        }
-        scope.launch {
-            loading = true
-            list = null
-            listTitle = ""
-            hit = Repo.search(term)
-            loading = false
-            if (hit?.isEmpty == true) toast(context, "没搜到“$term”")
-        }
-    }
-
-    fun pickGenre(g: String) {
-        scope.launch {
-            loading = true
             hit = null
-            listTitle = g
-            list = Repo.songsByGenre(g)
+            searched = ""
             loading = false
-            if (list.isNullOrEmpty()) toast(context, "这个流派下面没有歌")
+            return@LaunchedEffect
+        }
+        loading = true
+        delay(350)
+        val r = Repo.search(term)
+        if (q.trim() == term) {
+            hit = r
+            searched = term
+            loading = false
         }
     }
 
@@ -618,13 +623,24 @@ fun SearchScreen(
         OutlinedTextField(
             value = q,
             onValueChange = { q = it },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().focusRequester(focus),
             placeholder = { Text("搜索歌曲、专辑、艺术家", fontSize = 14.sp, color = c.sub) },
             singleLine = true,
             shape = RoundedCornerShape(28.dp),
             textStyle = TextStyle(fontSize = 14.sp, color = c.ink),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { runSearch() }),
+            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+            trailingIcon = {
+                when {
+                    q.isNotEmpty() -> IconButton(onClick = { q = "" }, modifier = Modifier.size(36.dp)) {
+                        Icon(Icons.Rounded.Close, contentDescription = "清空", tint = c.sub, modifier = Modifier.size(16.dp))
+                    }
+
+                    loading -> Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), color = c.sub, strokeWidth = 2.dp)
+                    }
+                }
+            },
             colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = Color.White,
                 unfocusedContainerColor = Color.White,
@@ -633,136 +649,156 @@ fun SearchScreen(
                 cursorColor = c.accent,
             ),
         )
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(14.dp))
 
-        Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = c.accent,
-            onClick = { runSearch() },
-            modifier = Modifier.fillMaxWidth().height(54.dp),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                if (loading) {
-                    CircularProgressIndicator(modifier = Modifier.size(22.dp), color = Color.White, strokeWidth = 2.dp)
-                } else {
-                    Text("搜索", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        val results = hit
+        when {
+            q.trim().isEmpty() -> EmptyBox("边打边搜\n输入歌名、专辑或艺术家，下面直接出结果")
+
+            results == null && loading -> Box(
+                Modifier.fillMaxWidth().padding(top = 40.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator(modifier = Modifier.size(22.dp), color = c.accent, strokeWidth = 2.dp)
+            }
+
+            results == null || results.isEmpty -> EmptyBox("没搜到「${searched.ifEmpty { q.trim() }}」")
+
+            else -> LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = if (AppSettings.showMiniPlayer) 96.dp else 16.dp),
+            ) {
+                if (results.songs.isNotEmpty()) {
+                    item { GroupTitle("歌曲") }
+                    items(results.songs, key = { "s" + it.id }) { t ->
+                        TrackRow(t, Now.mediaId == t.id, controller) {
+                            startPlay(controller, results.songs, results.songs.indexOf(t), context)
+                        }
+                    }
+                }
+                if (results.albums.isNotEmpty()) {
+                    item { GroupTitle("专辑") }
+                    items(results.albums, key = { "a" + it.id }) { a ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { onAlbum(a) }.padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CoverImage(a.coverId, a.demoRes, Modifier.size(44.dp), 8.dp)
+                            Spacer(Modifier.width(11.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(a.name, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${a.artist} · ${a.count} 首", fontSize = 11.sp, color = c.sub, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                            }
+                            Icon(Icons.Rounded.Album, contentDescription = null, tint = c.sub, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+                if (results.artists.isNotEmpty()) {
+                    item { GroupTitle("艺术家") }
+                    items(results.artists, key = { "r" + it.id }) { a ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { onArtist(a) }.padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CoverImage(a.coverId, a.demoRes, Modifier.size(44.dp), 22.dp)
+                            Spacer(Modifier.width(11.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(a.name, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${a.count} 张专辑", fontSize = 11.sp, color = c.sub, modifier = Modifier.padding(top = 2.dp))
+                            }
+                            Icon(Icons.Rounded.Person, contentDescription = null, tint = c.sub, modifier = Modifier.size(16.dp))
+                        }
+                    }
                 }
             }
         }
-        Spacer(Modifier.height(22.dp))
+    }
+}
 
-        val results = hit
-        val tracks = list
-        if (results == null && tracks == null) {
-            GroupTitle("快速入口")
-            Surface(
-                shape = RoundedCornerShape(26.dp),
-                color = c.accentSoft,
-                onClick = {
-                    scope.launch {
-                        val r = Repo.randomSongs(60)
-                        if (r.isEmpty()) {
-                            toast(context, "服务器没返回随机歌曲")
-                        } else {
-                            startPlay(controller, r, 0, context, shuffle = true)
-                            onBack()
-                        }
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Box(Modifier.fillMaxWidth().height(52.dp), contentAlignment = Alignment.Center) {
-                    Text("随机电台", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = c.accent)
-                }
+@Composable
+fun GenreRow(g: Genre, onClick: () -> Unit) {
+    val c = colors()
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).background(c.field),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Rounded.PlaylistPlay, contentDescription = null, tint = c.accent, modifier = Modifier.size(20.dp))
+        }
+        Spacer(Modifier.width(11.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                g.name,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = c.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val sub = buildList {
+                if (g.albumCount > 0) add("${g.albumCount} 张专辑")
+                if (g.songCount > 0) add("${g.songCount} 首")
+            }.joinToString(" · ").ifEmpty { "流派" }
+            Text(
+                sub,
+                fontSize = 11.sp,
+                color = c.sub,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+    }
+}
+
+@Composable
+fun GenreScreen(
+    name: String,
+    controller: MediaController?,
+    onBack: () -> Unit,
+) {
+    val c = colors()
+    val context = LocalContext.current
+    var songs by remember { mutableStateOf<List<Track>?>(null) }
+
+    LaunchedEffect(name) {
+        songs = Repo.songsByGenre(name)
+    }
+
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            IconButton(onClick = onBack, modifier = Modifier.size(38.dp)) {
+                Icon(Icons.Rounded.ArrowBackIosNew, contentDescription = "返回", tint = c.ink, modifier = Modifier.size(17.dp))
             }
-            Spacer(Modifier.height(24.dp))
-            GroupTitle("流派")
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+            Text(
+                name,
+                modifier = Modifier.weight(1f),
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                color = c.ink,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.width(38.dp))
+        }
+        Spacer(Modifier.height(10.dp))
+        val list = songs
+        when {
+            list == null -> EmptyBox("正在读取这个流派的歌…")
+            list.isEmpty() -> EmptyBox("这个流派下面没有歌")
+            else -> LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = if (AppSettings.showMiniPlayer) 96.dp else 20.dp),
             ) {
-                genres.forEach { g ->
-                    Surface(
-                        shape = RoundedCornerShape(26.dp),
-                        color = c.field,
-                        onClick = { pickGenre(g) },
-                    ) {
-                        Text(
-                            g,
-                            modifier = Modifier.padding(horizontal = 22.dp, vertical = 11.dp),
-                            fontSize = 14.sp,
-                            color = c.sub,
-                        )
-                    }
+                item {
+                    Text("共 ${list.size} 首", fontSize = 11.sp, color = c.sub, modifier = Modifier.padding(bottom = 6.dp))
                 }
-            }
-        } else {
-            LazyColumn(Modifier.fillMaxSize()) {
-                if (listTitle.isNotEmpty()) {
-                    item {
-                        Text(
-                            "流派 · $listTitle",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = c.sub,
-                            modifier = Modifier.padding(vertical = 6.dp),
-                        )
-                    }
-                }
-                tracks?.let { songs ->
-                    if (songs.isEmpty()) {
-                        item { Text("这里没有歌", fontSize = 12.sp, color = c.sub) }
-                    } else {
-                        items(songs, key = { it.id }) { t ->
-                            TrackRow(t, Now.mediaId == t.id) {
-                                startPlay(controller, songs, songs.indexOf(t), context)
-                            }
-                        }
-                    }
-                }
-                results?.let { r ->
-                    if (r.songs.isNotEmpty()) {
-                        item { GroupTitle("歌曲") }
-                        items(r.songs, key = { "s" + it.id }) { t ->
-                            TrackRow(t, Now.mediaId == t.id) {
-                                startPlay(controller, r.songs, r.songs.indexOf(t), context)
-                            }
-                        }
-                    }
-                    if (r.albums.isNotEmpty()) {
-                        item { GroupTitle("专辑") }
-                        items(r.albums, key = { "a" + it.id }) { a ->
-                            Row(
-                                Modifier.fillMaxWidth().clickable { onAlbum(a) }.padding(vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                CoverImage(a.coverId, a.demoRes, Modifier.size(44.dp), 8.dp)
-                                Spacer(Modifier.width(11.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(a.name, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("${a.artist} · ${a.count} 首", fontSize = 11.sp, color = c.sub, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
-                                }
-                                Icon(Icons.Rounded.Album, contentDescription = null, tint = c.sub, modifier = Modifier.size(16.dp))
-                            }
-                        }
-                    }
-                    if (r.artists.isNotEmpty()) {
-                        item { GroupTitle("艺术家") }
-                        items(r.artists, key = { "r" + it.id }) { a ->
-                            Row(
-                                Modifier.fillMaxWidth().clickable { onArtist(a) }.padding(vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                CoverImage(a.coverId, a.demoRes, Modifier.size(44.dp), 22.dp)
-                                Spacer(Modifier.width(11.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(a.name, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("${a.count} 张专辑", fontSize = 11.sp, color = c.sub, modifier = Modifier.padding(top = 2.dp))
-                                }
-                                Icon(Icons.Rounded.Person, contentDescription = null, tint = c.sub, modifier = Modifier.size(16.dp))
-                            }
-                        }
+                itemsIndexed(list) { index, t ->
+                    TrackRow(t, Now.mediaId == t.id, controller) {
+                        startPlay(controller, list, index, context)
                     }
                 }
             }
@@ -781,9 +817,10 @@ fun HomeScreen(
     onAlbum: (Album) -> Unit,
     onPlaylist: (Playlist) -> Unit,
     onArtist: (Artist) -> Unit,
+    onGenre: (Genre) -> Unit,
 ) {
     val c = colors()
-    val tabs = listOf("歌曲", "专辑", "艺术家", "歌单", "收藏")
+    val tabs = listOf("歌曲", "歌单", "专辑", "艺术家", "流派", "随机电台", "收藏")
 
     LaunchedEffect(tab) {
         if (tab == 0 && Repo.api != null && !Repo.demo && !Repo.songsDone) {
@@ -848,7 +885,7 @@ fun HomeScreen(
                     ServerChip(connected = Repo.api != null, demo = Repo.demo, onClick = onServer)
                 }
                 Spacer(Modifier.height(12.dp))
-                HomeContent(tab, controller, onAlbum, onPlaylist, onArtist)
+                HomeContent(tab, controller, onAlbum, onPlaylist, onArtist, onGenre)
             }
         }
     } else {
@@ -872,7 +909,7 @@ fun HomeScreen(
                 ServerChip(connected = Repo.api != null, demo = Repo.demo, onClick = onServer)
             }
             Spacer(Modifier.height(16.dp))
-            Row(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                 tabs.forEachIndexed { i, n ->
                     val on = tab == i
                     Surface(
@@ -892,7 +929,7 @@ fun HomeScreen(
                 }
             }
             Spacer(Modifier.height(14.dp))
-            HomeContent(tab, controller, onAlbum, onPlaylist, onArtist)
+            HomeContent(tab, controller, onAlbum, onPlaylist, onArtist, onGenre)
         }
     }
 }
@@ -932,6 +969,7 @@ fun HomeContent(
     onAlbum: (Album) -> Unit,
     onPlaylist: (Playlist) -> Unit,
     onArtist: (Artist) -> Unit,
+    onGenre: (Genre) -> Unit,
 ) {
     val c = colors()
     val context = LocalContext.current
@@ -976,7 +1014,7 @@ fun HomeContent(
                             )
                         }
                         itemsIndexed(list) { index, track ->
-                            TrackRow(track, Now.mediaId == track.id) {
+                            TrackRow(track, Now.mediaId == track.id, controller) {
                                 startPlay(controller, list, index, context)
                             }
                         }
@@ -984,7 +1022,7 @@ fun HomeContent(
                 }
             }
 
-            tab == 2 -> {
+            tab == 3 -> {
                 val list = Repo.artists.toList()
                 if (list.isEmpty()) {
                     EmptyBox("还没有艺术家信息\n连上服务器后会自动读取")
@@ -1004,7 +1042,7 @@ fun HomeContent(
                 }
             }
 
-            tab == 4 -> {
+            tab == 6 -> {
                 val fs = Repo.starredSongs.toList()
                 val fa = Repo.starred.toList()
                 if (fs.isEmpty() && fa.isEmpty()) {
@@ -1030,7 +1068,7 @@ fun HomeContent(
                                 SectionLabel("收藏歌曲 · ${fs.size} 首")
                             }
                             items(count = fs.size, span = { GridItemSpan(maxLineSpan) }) { index ->
-                                TrackRow(fs[index], Now.mediaId == fs[index].id) {
+                                TrackRow(fs[index], Now.mediaId == fs[index].id, controller) {
                                     startPlay(controller, fs, index, context)
                                 }
                             }
@@ -1039,10 +1077,81 @@ fun HomeContent(
                 }
             }
 
+            tab == 4 -> {
+                var genres by remember { mutableStateOf<List<Genre>?>(null) }
+                LaunchedEffect(Unit) {
+                    if (genres == null) genres = Repo.genreList()
+                }
+                val gs = genres
+                when {
+                    gs == null -> EmptyBox("正在读取流派…")
+                    gs.isEmpty() -> EmptyBox("服务器没有返回流派分类")
+                    else -> LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = if (AppSettings.showMiniPlayer) 96.dp else 20.dp),
+                    ) {
+                        item {
+                            Text(
+                                "共 ${gs.size} 个流派",
+                                fontSize = 11.sp,
+                                color = c.sub,
+                                modifier = Modifier.padding(bottom = 6.dp),
+                            )
+                        }
+                        items(gs, key = { it.name }) { g ->
+                            GenreRow(g) { onGenre(g) }
+                        }
+                    }
+                }
+            }
+
+            tab == 5 -> {
+                var songs by remember { mutableStateOf<List<Track>>(emptyList()) }
+                var loading by remember { mutableStateOf(false) }
+                var seed by remember { mutableIntStateOf(0) }
+                LaunchedEffect(seed) {
+                    loading = true
+                    songs = Repo.randomSongs(60)
+                    loading = false
+                }
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = if (AppSettings.showMiniPlayer) 96.dp else 20.dp),
+                ) {
+                    item {
+                        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                if (loading) "正在取随机歌曲…" else "随机电台 · ${songs.size} 首",
+                                fontSize = 11.sp,
+                                color = c.sub,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Surface(shape = RoundedCornerShape(16.dp), color = c.field, onClick = { seed++ }) {
+                                Text(
+                                    "换一批",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = c.sub,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                )
+                            }
+                        }
+                    }
+                    if (songs.isEmpty() && !loading) {
+                        item { Text("服务器没返回随机歌曲", fontSize = 12.sp, color = c.sub) }
+                    }
+                    itemsIndexed(songs) { index, t ->
+                        TrackRow(t, Now.mediaId == t.id, controller) {
+                            startPlay(controller, songs, index, context)
+                        }
+                    }
+                }
+            }
+
             else -> {
                 val items: List<Any> = when (tab) {
-                    1 -> Repo.albums.toList()
-                    else -> Repo.playlists.toList()
+                    1 -> Repo.playlists.toList()
+                    else -> Repo.albums.toList()
                 }
                 if (items.isEmpty()) {
                     EmptyBox("这里是空的")
@@ -1054,7 +1163,7 @@ fun HomeContent(
                     LaunchedEffect(tab) {
                         while (true) {
                             delay(400)
-                            if (tab == 1 && Repo.api != null && !Repo.demo &&
+                            if (tab == 2 && Repo.api != null && !Repo.demo &&
                                 lastVisible.value >= Repo.albums.size - 6
                             ) {
                                 runCatching { Repo.loadMoreAlbums() }
@@ -1340,6 +1449,7 @@ fun DetailScreen(screen: Screen.Detail, controller: MediaController?, onBack: ()
                     TrackRow(
                         track = track,
                         playing = Now.mediaId == track.id,
+                        controller = controller,
                         onClick = { startPlay(controller, list, index, context) },
                     )
                 }
@@ -1416,10 +1526,14 @@ fun ArtistScreen(
 }
 
 @Composable
-fun TrackRow(track: Track, playing: Boolean, onClick: () -> Unit) {
+fun TrackRow(track: Track, playing: Boolean, controller: MediaController? = null, onClick: () -> Unit) {
     val c = colors()
+    var menu by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp),
+        Modifier
+            .fillMaxWidth()
+            .combinedClickable(onClick = onClick, onLongClick = { menu = true })
+            .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box {
@@ -1453,6 +1567,201 @@ fun TrackRow(track: Track, playing: Boolean, onClick: () -> Unit) {
             )
         }
         Text(mmss(track.duration * 1000L), fontSize = 11.sp, color = c.sub)
+    }
+    if (menu) SongActionSheet(track, controller, onClose = { menu = false })
+}
+
+/** 长按歌曲出来的操作面板（不放“导入到曲库”）。 */
+@Composable
+fun SongActionSheet(track: Track, controller: MediaController?, onClose: () -> Unit) {
+    val c = colors()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var showInfo by remember { mutableStateOf(false) }
+    var showPickList by remember { mutableStateOf(false) }
+    val starred = Repo.starredSongs.any { it.id == track.id }
+
+    fun playNow() {
+        startPlay(controller, listOf(track), 0, context)
+        onClose()
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onClose,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = c.card,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(bottom = 18.dp)) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CoverImage(track.coverId, track.demoRes, Modifier.size(54.dp), 12.dp)
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    Text(
+                        track.title,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = c.ink,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        listOf(track.artist, track.album.ifEmpty { "[Unknown Album]" }).filter { it.isNotBlank() }.joinToString(" • "),
+                        fontSize = 11.sp,
+                        color = c.sub,
+                        modifier = Modifier.padding(top = 3.dp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Surface(shape = CircleShape, color = c.field, onClick = onClose, modifier = Modifier.size(32.dp)) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Close, contentDescription = "关闭", tint = c.sub, modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = c.page,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            ) {
+                Column {
+                    MoreRow(Icons.Rounded.Info, "歌曲信息") { showInfo = true }
+                    MoreDivider()
+                    MoreRow(Icons.Rounded.PlaylistPlay, "下一首播放") {
+                        val p = controller
+                        if (p == null) {
+                            playNow()
+                        } else {
+                            val item = mediaItems(listOf(track)).first()
+                            if (p.mediaItemCount == 0) {
+                                startPlay(controller, listOf(track), 0, context)
+                            } else {
+                                p.addMediaItem((p.currentMediaItemIndex + 1).coerceAtMost(p.mediaItemCount), item)
+                                toast(context, "已插到下一首")
+                            }
+                            onClose()
+                        }
+                    }
+                    MoreDivider()
+                    MoreRow(Icons.Rounded.QueueMusic, "添加到正在播放") {
+                        val p = controller
+                        if (p == null || p.mediaItemCount == 0) {
+                            playNow()
+                        } else {
+                            p.addMediaItem(mediaItems(listOf(track)).first())
+                            toast(context, "已加到播放队列末尾")
+                            onClose()
+                        }
+                    }
+                    MoreDivider()
+                    MoreRow(
+                        if (starred) Icons.Rounded.Check else Icons.Rounded.Add,
+                        if (starred) "从我的最爱移除" else "添加到我的最爱",
+                        accent = !starred,
+                    ) {
+                        onClose()
+                        scope.launch {
+                            val on = runCatching { Repo.toggleStar(track) }.getOrDefault(false)
+                            toast(context, if (on) "已添加到我的最爱" else "已从我的最爱移除")
+                        }
+                    }
+                    MoreDivider()
+                    MoreRow(Icons.Rounded.Add, "添加到播放列表") {
+                        if (Repo.playlists.isEmpty()) {
+                            toast(context, "歌单还没加载好，稍后再试")
+                        } else {
+                            showPickList = true
+                        }
+                    }
+                    MoreDivider()
+                    MoreRow(Icons.Rounded.Search, "下载文件") {
+                        val url = Repo.downloadUrl(track)
+                        if (url == null) {
+                            toast(context, "还没连上服务器")
+                        } else {
+                            val ext = track.suffix.ifBlank { "mp3" }
+                            val name = track.title.replace(Regex("[\\\\/:*?\"<>|]"), "_") + "." + ext
+                            runCatching {
+                                val req = DownloadManager.Request(Uri.parse(url))
+                                    .setTitle(track.title)
+                                    .setDescription(track.artist)
+                                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                                    .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_MUSIC, "FluxPlayer/$name")
+                                (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
+                            }.onSuccess { toast(context, "开始下载：$name") }
+                                .onFailure { toast(context, "下载失败：${it.message ?: "未知错误"}") }
+                        }
+                        onClose()
+                    }
+                }
+            }
+        }
+    }
+
+    if (showInfo) {
+        AlertDialog(
+            onDismissRequest = { showInfo = false },
+            title = { Text("歌曲信息") },
+            text = {
+                Column {
+                    InfoLine("歌名", track.title, c.ink, c.sub)
+                    InfoLine("艺术家", track.artist.ifBlank { "未知" }, c.ink, c.sub)
+                    InfoLine("专辑", track.album.ifBlank { "[Unknown Album]" }, c.ink, c.sub)
+                    InfoLine("时长", mmss(track.duration * 1000L), c.ink, c.sub)
+                    InfoLine("格式", track.suffix.ifBlank { "未知" }, c.ink, c.sub)
+                    InfoLine("ID", track.id, c.ink, c.sub)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showInfo = false }) { Text("关闭") }
+            },
+            containerColor = c.card,
+            titleContentColor = c.ink,
+            textContentColor = c.ink,
+        )
+    }
+
+    if (showPickList) {
+        AlertDialog(
+            onDismissRequest = { showPickList = false },
+            title = { Text("添加到歌单") },
+            text = {
+                LazyColumn(Modifier.heightIn(max = 380.dp)) {
+                    items(Repo.playlists.size) { i ->
+                        val pl = Repo.playlists[i]
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    showPickList = false
+                                    onClose()
+                                    scope.launch {
+                                        val api = Repo.api
+                                        if (api != null) {
+                                            runCatching { api.addToPlaylist(pl.id, track.id) }
+                                                .onSuccess { toast(context, "已添加到「${pl.name}」") }
+                                                .onFailure { toast(context, "添加失败：${it.message ?: "未知错误"}") }
+                                        }
+                                    }
+                                }
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(pl.name, fontSize = 13.sp, color = c.ink, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${pl.count} 首", fontSize = 11.sp, color = c.sub)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showPickList = false }) { Text("取消") }
+            },
+            containerColor = c.card,
+            titleContentColor = c.ink,
+            textContentColor = c.ink,
+        )
     }
 }
 
@@ -4237,7 +4546,8 @@ fun CoverArt(artwork: Any?) {
             }
         }
     }
-}@Composable
+}
+@Composable
 fun ThinSeekBar(
     frac: Float,
     color: Color,
