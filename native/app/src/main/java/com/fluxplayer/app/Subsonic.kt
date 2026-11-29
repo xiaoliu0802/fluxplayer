@@ -212,30 +212,51 @@ class Subsonic(server: String, private val user: String, pass: String) {
         (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let(::toTrack) }
     }
 
-    suspend fun songsByGenre(genre: String, size: Int = 120): List<Track> = io {
-        val direct = runCatching {
-            val arr = call("getSongsByGenre", "genre" to genre, "count" to size.toString())
-                .optJSONObject("songs")?.optJSONArray("song") ?: JSONArray()
-            (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let(::toTrack) }
-        }.getOrDefault(emptyList())
+    /** 按流派取歌：分页取全，避免列表和数量对不上。 */
+    suspend fun songsByGenre(genre: String, size: Int = 5000): List<Track> = io {
+        val page = 200
+        val direct = ArrayList<Track>()
+        var offset = 0
+        while (direct.size < size) {
+            val batch = runCatching {
+                val arr = call("getSongsByGenre", "genre" to genre, "count" to page.toString(), "offset" to offset.toString())
+                    .optJSONObject("songs")?.optJSONArray("song") ?: JSONArray()
+                (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let(::toTrack) }
+            }.getOrDefault(emptyList())
+            if (batch.isEmpty()) break
+            direct.addAll(batch)
+            offset += batch.size
+            if (batch.size < page) break
+        }
         if (direct.isNotEmpty()) return@io direct
 
         // 有的服务器（Navidrome 常见）不实现 getSongsByGenre，改按流派取专辑再展开
-        val albums = runCatching {
-            val arr = call("getAlbumList2", "type" to "byGenre", "genre" to genre, "size" to "30", "offset" to "0")
-                .optJSONObject("albumList2")?.optJSONArray("album") ?: JSONArray()
-            (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let(::toAlbum) }
-        }.getOrDefault(emptyList())
         val out = ArrayList<Track>()
-        for (a in albums) {
-            if (out.size >= size) break
-            runCatching {
-                val arr = call("getAlbum", "id" to a.id).optJSONObject("album")?.optJSONArray("song") ?: JSONArray()
-                for (j in 0 until arr.length()) {
-                    if (out.size >= size) break
-                    arr.optJSONObject(j)?.let { out.add(toTrack(it)) }
+        var albumOffset = 0
+        while (out.size < size) {
+            val albums = runCatching {
+                val arr = call(
+                    "getAlbumList2",
+                    "type" to "byGenre",
+                    "genre" to genre,
+                    "size" to "100",
+                    "offset" to albumOffset.toString(),
+                ).optJSONObject("albumList2")?.optJSONArray("album") ?: JSONArray()
+                (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let(::toAlbum) }
+            }.getOrDefault(emptyList())
+            if (albums.isEmpty()) break
+            for (a in albums) {
+                if (out.size >= size) break
+                runCatching {
+                    val arr = call("getAlbum", "id" to a.id).optJSONObject("album")?.optJSONArray("song") ?: JSONArray()
+                    for (j in 0 until arr.length()) {
+                        if (out.size >= size) break
+                        arr.optJSONObject(j)?.let { out.add(toTrack(it)) }
+                    }
                 }
             }
+            albumOffset += albums.size
+            if (albums.size < 100) break
         }
         out
     }

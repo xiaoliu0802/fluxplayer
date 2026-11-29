@@ -716,7 +716,7 @@ fun SearchScreen(
 }
 
 @Composable
-fun GenreRow(g: Genre, onClick: () -> Unit) {
+fun GenreRow(g: Genre, stat: Pair<Int, Int>?, onClick: () -> Unit) {
     val c = colors()
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp),
@@ -738,10 +738,11 @@ fun GenreRow(g: Genre, onClick: () -> Unit) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            val sub = buildList {
-                if (g.albumCount > 0) add("${g.albumCount} 张专辑")
-                if (g.songCount > 0) add("${g.songCount} 首")
-            }.joinToString(" · ").ifEmpty { "流派" }
+            val sub = when {
+                stat == null -> "正在统计…"
+                stat.second > 0 -> "${stat.second} 张专辑 · ${stat.first} 首"
+                else -> "${stat.first} 首"
+            }
             Text(
                 sub,
                 fontSize = 11.sp,
@@ -763,7 +764,7 @@ fun GenreScreen(
     var songs by remember { mutableStateOf<List<Track>?>(null) }
 
     LaunchedEffect(name) {
-        songs = Repo.songsByGenre(name)
+        songs = Repo.cachedGenreSongs(name) ?: Repo.genreSongs(name)
     }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
@@ -1079,10 +1080,23 @@ fun HomeContent(
 
             tab == 4 -> {
                 var genres by remember { mutableStateOf<List<Genre>?>(null) }
+                var stats by remember { mutableStateOf<Map<String, Pair<Int, Int>>>(emptyMap()) }
                 LaunchedEffect(Unit) {
                     if (genres == null) genres = Repo.genreList()
                 }
                 val gs = genres
+                LaunchedEffect(gs) {
+                    val list = gs ?: return@LaunchedEffect
+                    val m = HashMap<String, Pair<Int, Int>>()
+                    if (stats.isEmpty()) {
+                        for (g in list) {
+                            val songs = Repo.cachedGenreSongs(g.name) ?: Repo.genreSongs(g.name)
+                            val albums = songs.map { it.albumId ?: it.album }.distinct().size
+                            m[g.name] = songs.size to albums
+                            stats = HashMap(m)
+                        }
+                    }
+                }
                 when {
                     gs == null -> EmptyBox("正在读取流派…")
                     gs.isEmpty() -> EmptyBox("服务器没有返回流派分类")
@@ -1099,7 +1113,7 @@ fun HomeContent(
                             )
                         }
                         items(gs, key = { it.name }) { g ->
-                            GenreRow(g) { onGenre(g) }
+                            GenreRow(g, stats[g.name]) { onGenre(g) }
                         }
                     }
                 }

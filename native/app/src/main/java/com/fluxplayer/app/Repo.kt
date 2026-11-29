@@ -50,6 +50,7 @@ object Repo {
         artists.clear()
         songCache.clear()
         artistCache.clear()
+        genreCache.clear()
         songs.clear()
         songsTotal = 0
         songsExpected = 0
@@ -246,6 +247,18 @@ object Repo {
             .getOrDefault(emptyList())
             .ifEmpty { runCatching { a.search(genre) }.getOrNull()?.songs.orEmpty() }
     }
+
+    /** 流派歌单缓存：列表页和详情页用同一份，数量才不会前后不一致。 */
+    private val genreCache = HashMap<String, List<Track>>()
+
+    suspend fun genreSongs(genre: String): List<Track> {
+        genreCache[genre]?.let { return it }
+        val list = songsByGenre(genre)
+        if (list.isNotEmpty()) genreCache[genre] = list
+        return list
+    }
+
+    fun cachedGenreSongs(genre: String): List<Track>? = genreCache[genre]
 
     fun coverUrl(coverId: String?): String? = api?.coverUrl(coverId, 480)
 
