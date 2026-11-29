@@ -233,23 +233,37 @@ class Subsonic(server: String, private val user: String, pass: String) {
         val structured = runCatching {
             val r = call("getLyricsBySongId", "id" to id)
             val list = r.optJSONObject("lyricsList")?.optJSONArray("structuredLyrics")
-            val lines = list?.optJSONObject(0)?.optJSONArray("line")
-            if (lines == null || lines.length() == 0) {
-                emptyList()
-            } else {
-                (0 until lines.length()).mapNotNull { i ->
-                    val o = lines.optJSONObject(i) ?: return@mapNotNull null
-                    val text = cleanLyricText(o.optString("value").ifEmpty { o.optString("text") })
-                    if (text.isEmpty() || isJunkLyricText(text)) return@mapNotNull null
-                    LyricLine(o.optLong("start").coerceAtLeast(0L), text)
+            val groups = ArrayList<List<LyricLine>>()
+            if (list != null) {
+                for (g in 0 until list.length()) {
+                    val lines = list.optJSONObject(g)?.optJSONArray("line")
+                    if (lines == null || lines.length() == 0) continue
+                    val parsed = (0 until lines.length()).mapNotNull { i ->
+                        val o = lines.optJSONObject(i) ?: return@mapNotNull null
+                        val text = cleanLyricText(o.optString("value").ifEmpty { o.optString("text") })
+                        if (text.isEmpty() || isJunkLyricText(text)) return@mapNotNull null
+                        LyricLine(o.optLong("start").coerceAtLeast(0L), text)
+                    }
+                    if (parsed.isNotEmpty()) groups.add(parsed)
                 }
             }
+            // 同一首歌可能同时有原文和翻译，取行数最多的那一组
+            groups.maxByOrNull { it.size } ?: emptyList()
         }.getOrDefault(emptyList())
         if (structured.isNotEmpty()) return@io distributeLyrics(structured, durationMs)
 
         val plain = runCatching {
-            call("getLyrics", "artist" to artist, "title" to title)
-                .optJSONObject("lyrics")?.optString("value").orEmpty()
+            val tries = ArrayList<Array<Pair<String, String>>>()
+            val a = artist.trim()
+            val t = title.trim()
+            if (a.isNotEmpty() && t.isNotEmpty()) tries.add(arrayOf("artist" to a, "title" to t))
+            if (t.isNotEmpty()) tries.add(arrayOf("title" to t))
+            var text = ""
+            for (kv in tries) {
+                text = call("getLyrics", *kv).optJSONObject("lyrics")?.optString("value").orEmpty()
+                if (text.isNotBlank()) break
+            }
+            text
         }.getOrDefault("")
         if (plain.isBlank()) {
             emptyList()

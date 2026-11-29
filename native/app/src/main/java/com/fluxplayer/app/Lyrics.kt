@@ -3,9 +3,9 @@ package com.fluxplayer.app
 data class LyricLine(val timeMs: Long, val text: String)
 
 private val TimeTag = Regex("\\[(\\d{1,2}):(\\d{1,2})(?:[.:](\\d{1,3}))?]")
-private val MetaTag = Regex("\\[(ti|ar|al|by|offset|re|ve|length|#\\w+):[^]]*]", RegexOption.IGNORE_CASE)
+private val MetaTag = Regex("\\[(ti|ar|al|by|offset|re|ve|length|tr|la|#\\w+):[^]]*]", RegexOption.IGNORE_CASE)
 private val OffsetTag = Regex("\\[offset:(-?\\d+)]", RegexOption.IGNORE_CASE)
-private val WordTag = Regex("<\\d{1,2}:\\d{1,2}(?:[.:]\\d{1,3})?>")
+private val WordTag = Regex("<\\d{1,2}:\\d{1,2}(?:[.:]\\d{1,3})?>|<\\d{1,2}:\\d{1,2}:\\d{1,3}>|<\\d+,(-?\\d+)>")
 private val JunkTag = Regex("\\[(awlrc|kugou|qqmusic|kgmusic|yylyric)[^]]*]", RegexOption.IGNORE_CASE)
 
 /** 内嵌歌词常见的垃圾块，比如 [awlrc:lrc:BASE64...]、整段 base64、加密头。 */
@@ -13,7 +13,8 @@ fun isJunkLyricText(raw: String): Boolean {
     val t = raw.trim()
     if (t.isEmpty()) return true
     if (t.contains("awlrc", true)) return true
-    if (t.length >= 60 && !t.contains(' ')) {
+    // 只有整行都是 ASCII 码字符时，才可能是一段 base64/十六进制串
+    if (t.length >= 40 && t.all { it.code < 128 && !it.isWhitespace() }) {
         val code = t.count { it.isLetterOrDigit() || it == '+' || it == '/' || it == '=' }
         if (code >= t.length * 0.9) return true
     }
@@ -24,10 +25,12 @@ fun isJunkLyricText(raw: String): Boolean {
 fun cleanLyricText(raw: String): String =
     WordTag.replace(JunkTag.replace(MetaTag.replace(raw, ""), ""), "").trim()
 
-/** 结构化歌词里整段都是 0 时间戳时，按总时长均摊。 */
+/** 结构化歌词里整段都是 0 时间戳时，按总时长均摊；拿不到时长就按 3 秒一行排。 */
 fun distributeLyrics(lines: List<LyricLine>, durationMs: Long): List<LyricLine> {
     if (lines.size < 3 || lines.any { it.timeMs > 0L }) return lines
-    if (durationMs < 3000) return lines
+    if (durationMs < 3000) {
+        return lines.mapIndexed { i, l -> LyricLine(i * 3000L, l.text) }
+    }
     val span = durationMs - 1500L
     return lines.mapIndexed { i, l ->
         LyricLine(span * i / (lines.size - 1), l.text)

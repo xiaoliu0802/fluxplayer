@@ -3334,7 +3334,7 @@ fun PlayerScreen(
                                 Text(
                                     text,
                                     modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
-                                    fontSize = if (k == 0) 14.sp else 12.sp,
+                                    fontSize = if (k == 0) 18.sp else 15.sp,
                                     fontWeight = if (k == 0) FontWeight.Bold else FontWeight.Normal,
                                     color = if (k == 0) lyricTint else Color(0x59FFFFFF),
                                     textAlign = TextAlign.Center,
@@ -4183,29 +4183,61 @@ fun CarDisc(artwork: Any?, playing: Boolean) {
 
 @Composable
 fun CoverArt(artwork: Any?) {
+    val inf = rememberInfiniteTransition(label = "coverdisc")
+    val angle by inf.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(26_000, easing = LinearEasing)),
+        label = "angle",
+    )
     Box(
         Modifier
             .fillMaxWidth(0.86f)
-            .aspectRatio(1f)
-            .clip(RoundedCornerShape(26.dp))
-            .background(Color(0xFF202634)),
+            .aspectRatio(1f),
         contentAlignment = Alignment.Center,
     ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .clip(CircleShape)
+                .background(
+                    Brush.sweepGradient(
+                        listOf(
+                            Color(0xFF1B4FE0),
+                            Color(0xFF7A4CE0),
+                            Color(0xFF12A06A),
+                            Color(0xFF1B4FE0),
+                        ),
+                    ),
+                )
+                .graphicsLayer { rotationZ = if (Now.playing) angle else 0f },
+        )
+        Box(Modifier.fillMaxSize().padding(4.dp).clip(CircleShape).background(Color(0xFF0B0D12)))
         if (artwork != null) {
             AsyncImage(
                 model = artwork,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(14.dp)
+                    .clip(CircleShape)
+                    .graphicsLayer { rotationZ = if (Now.playing) angle else 0f },
             )
         } else {
-            Icon(
-                Icons.Rounded.MusicNote,
-                contentDescription = null,
-                tint = Color(0xFF4A5262),
-                modifier = Modifier.size(48.dp),
-            )
+            Box(
+                Modifier.fillMaxSize().padding(14.dp).clip(CircleShape).background(Color(0xFF202634)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Rounded.MusicNote,
+                    contentDescription = null,
+                    tint = Color(0xFF4A5262),
+                    modifier = Modifier.size(48.dp),
+                )
+            }
         }
+        Box(Modifier.size(26.dp).clip(CircleShape).background(Color(0xFF0B0D12)))
     }
 }
 @Composable
