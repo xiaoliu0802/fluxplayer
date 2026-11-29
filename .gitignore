@@ -1,0 +1,15 @@
+# Gradle / Android
+native/build/
+native/app/build/
+native/.gradle/
+native/.kotlin/
+native/local.properties
+*.apk
+*.aab
+*.iml
+.idea/
+
+# 本地文件
+*.jks
+*.keystore
+native/keystore/
