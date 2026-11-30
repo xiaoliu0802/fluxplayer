@@ -62,6 +62,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -187,6 +188,7 @@ import androidx.media3.session.SessionToken
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
@@ -3077,13 +3079,29 @@ fun SwChip(text: String, selected: Boolean, onClick: () -> Unit) {
 fun LoginScreen(onDone: () -> Unit, onBack: () -> Unit) {
     val c = colors()
     val scope = rememberCoroutineScope()
+    val keyboard = LocalSoftwareKeyboardController.current
     var server by remember { mutableStateOf(AppSettings.server) }
     var user by remember { mutableStateOf(AppSettings.user) }
     var pass by remember { mutableStateOf(AppSettings.pass) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
+    fun explain(e: Throwable?): String = when (e) {
+        null -> "连接超时：服务器没有响应，检查地址、端口和网络"
+        is java.net.UnknownHostException -> "找不到这个地址，检查域名或 IP 是否写错"
+        is java.net.SocketTimeoutException -> "连接超时，检查地址、端口和网络"
+        is java.net.ConnectException -> "连不上这个地址，端口可能没开放"
+        is javax.net.ssl.SSLException -> "HTTPS 握手失败，确认地址是 https 且证书正常"
+        else -> e.message ?: e.javaClass.simpleName
+    }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .imePadding()
+            .padding(horizontal = 24.dp),
+    ) {
         Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack, modifier = Modifier.size(38.dp)) {
@@ -3119,29 +3137,40 @@ fun LoginScreen(onDone: () -> Unit, onBack: () -> Unit) {
 
         Button(
             onClick = {
-                if (server.isBlank() || user.isBlank()) {
+                if (busy) return@Button
+                val s = server.trim()
+                if (s.isEmpty() || user.isBlank()) {
                     message = "地址和用户名都要填"
                     return@Button
                 }
+                keyboard?.hide()
                 busy = true
-                message = null
+                message = "正在连接，最长等 25 秒…"
                 scope.launch {
                     try {
-                        val api = Subsonic(server.trim(), user.trim(), pass)
-                        api.ping()
+                        val api = Subsonic(s, user.trim(), pass)
+                        val ok = withTimeoutOrNull(25_000) {
+                            api.ping()
+                            true
+                        }
+                        if (ok == null) {
+                            message = "连接超时：服务器 25 秒没响应，检查地址、端口和网络"
+                            return@launch
+                        }
                         Repo.demo = false
                         Repo.api = api
                         Repo.reset()
-                        AppSettings.server = server.trim()
+                        AppSettings.server = s
                         AppSettings.user = user.trim()
                         AppSettings.pass = pass
                         AppSettings.demo = false
                         AppSettings.persist()
                         LyricBook.clear()
                         runCatching { Repo.load() }
+                        message = null
                         onDone()
                     } catch (e: Exception) {
-                        message = "连接失败：${e.message ?: "未知错误"}"
+                        message = "连接失败：" + explain(e)
                     } finally {
                         busy = false
                     }
@@ -3150,9 +3179,20 @@ fun LoginScreen(onDone: () -> Unit, onBack: () -> Unit) {
             enabled = !busy,
             modifier = Modifier.fillMaxWidth().padding(top = 22.dp).height(48.dp),
             shape = RoundedCornerShape(24.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = c.accent),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = c.accent,
+                disabledContainerColor = c.accent.copy(alpha = 0.55f),
+            ),
         ) {
-            Text(if (busy) "连接中…" else "连接", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            if (busy) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    color = Color.White,
+                    strokeWidth = 2.dp,
+                )
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(if (busy) "连接中…" else "连接", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
         }
 
         TextButton(
@@ -3172,10 +3212,10 @@ fun LoginScreen(onDone: () -> Unit, onBack: () -> Unit) {
         }
 
         Text(
-            "支持 Navidrome / Airsonic 等 Subsonic 服务。\n地址可以带端口，例如 http://192.168.1.10:4533。\nHTTP 明文已放行，局域网可直接用。",
+            "支持 Navidrome / Airsonic 等 Subsonic 服务。\n地址可以带端口，例如 http://192.168.1.10:4533 或 https://music.example.com:38454。\nHTTP 明文已放行，局域网可直接用。",
             fontSize = 11.sp,
             color = c.sub,
-            modifier = Modifier.padding(top = 22.dp),
+            modifier = Modifier.padding(top = 22.dp, bottom = 28.dp),
         )
     }
 }

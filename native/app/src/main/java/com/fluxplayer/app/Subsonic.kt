@@ -357,7 +357,15 @@ class Subsonic(server: String, private val user: String, pass: String) {
             val code = conn.responseCode
             val stream = if (code >= 400) conn.errorStream else conn.inputStream
             val body = stream?.bufferedReader()?.use { it.readText() } ?: ""
-            val root = JSONObject(body)
+            val root = runCatching { JSONObject(body) }.getOrElse {
+                throw IOException(
+                    when {
+                        code == 401 || code == 403 -> "服务器拒绝了认证（HTTP $code），检查用户名和密码"
+                        body.isBlank() -> "服务器没有返回数据（HTTP $code）"
+                        else -> "服务器返回的不是 Subsonic 数据（HTTP $code），可能被反向代理或网关拦住了"
+                    },
+                )
+            }
             val r = root.optJSONObject("subsonic-response")
                 ?: throw IOException("这个地址看起来不是 Subsonic 服务")
             if (r.optString("status") != "ok") {
