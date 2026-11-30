@@ -87,7 +87,20 @@ class PlaybackService : MediaSessionService() {
             )
             .build()
 
-        val player = ExoPlayer.Builder(this)
+        // 伴唱用的音频处理器通过 AudioSink 注入（DefaultRenderersFactory 没有 setAudioProcessors）。
+        val renderersFactory = object : androidx.media3.exoplayer.DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean,
+            ): androidx.media3.exoplayer.audio.AudioSink =
+                androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                    .setAudioProcessors(arrayOf(VocalCut.processor))
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .build()
+        }
+        val player = ExoPlayer.Builder(this, renderersFactory)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -121,6 +134,7 @@ class PlaybackService : MediaSessionService() {
 
     private fun applySettings() {
         val p = playerRef ?: return
+        VocalCut.processor.enabled = AppSettings.vocalMode == 1
         p.skipSilenceEnabled = AppSettings.gapless
         p.pauseAtEndOfMediaItems = AppSettings.pauseAfterTrack
         p.setAudioAttributes(

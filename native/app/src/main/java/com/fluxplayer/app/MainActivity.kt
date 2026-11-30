@@ -3237,6 +3237,37 @@ fun LoginScreen(onDone: () -> Unit, onBack: () -> Unit) {
     }
 }
 
+/** KTV 式「原 / 伴」切换：伴唱用左右声道相减抵消居中的人声。 */
+@Composable
+fun VocalToggle(compact: Boolean = false) {
+    val c = colors()
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0x1FFFFFFF)),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        listOf("原", "伴").forEachIndexed { i, label ->
+            val on = AppSettings.vocalMode == i
+            Text(
+                label,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(if (on) c.accent else Color.Transparent)
+                    .clickable {
+                        AppSettings.vocalMode = i
+                        AppSettings.persist()
+                        VocalCut.processor.enabled = i == 1
+                    }
+                    .padding(horizontal = if (compact) 10.dp else 12.dp, vertical = 5.dp),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (on) Color.White else Color(0x99FFFFFF),
+            )
+        }
+    }
+}
+
 /** 车机布局按屏宽等比缩放：1280dp 为基准，限制在 0.85~1.45 之间。 */
 @Composable
 fun carScale(): Float {
@@ -3529,6 +3560,7 @@ fun CarPlayerScreen(
                     IconButton(onClick = onQueue, modifier = Modifier.size(56.dp)) {
                         Icon(Icons.Rounded.QueueMusic, contentDescription = "播放列表", tint = dim, modifier = Modifier.size(30.dp))
                     }
+                    VocalToggle(compact = true)
                     IconButton(onClick = { showLyricSettings = true }, modifier = Modifier.size(52.dp)) {
                         Icon(Icons.Rounded.Tune, contentDescription = "歌词设置", tint = dim, modifier = Modifier.size(28.dp))
                     }
@@ -3689,16 +3721,19 @@ fun PlayerScreen(
             if (page == 0) {
                 Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 18.dp)) {
                     Spacer(Modifier.height(12.dp))
-                    Text(
-                        Now.title.ifEmpty { "FluxPlayer" },
-                        modifier = Modifier.fillMaxWidth(),
-                        fontSize = 21.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = ink,
-                        textAlign = TextAlign.Start,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            Now.title.ifEmpty { "FluxPlayer" },
+                            modifier = Modifier.weight(1f),
+                            fontSize = 21.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = ink,
+                            textAlign = TextAlign.Start,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        VocalToggle()
+                    }
                     Text(
                         Now.artist.ifEmpty { " " },
                         modifier = Modifier.fillMaxWidth().padding(top = 3.dp),
@@ -3795,16 +3830,19 @@ fun PlayerScreen(
             } else {
                 Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 20.dp)) {
                     Spacer(Modifier.height(12.dp))
-                    Text(
-                        Now.title.ifEmpty { "FluxPlayer" },
-                        modifier = Modifier.fillMaxWidth(),
-                        fontSize = 21.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = ink,
-                        textAlign = TextAlign.Start,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            Now.title.ifEmpty { "FluxPlayer" },
+                            modifier = Modifier.weight(1f),
+                            fontSize = 21.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = ink,
+                            textAlign = TextAlign.Start,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        VocalToggle()
+                    }
                     Text(
                         Now.artist.ifEmpty { " " },
                         modifier = Modifier.fillMaxWidth().padding(top = 3.dp),

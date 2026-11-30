@@ -69,6 +69,8 @@ object AppSettings {
     var mixWithOthers by mutableStateOf(false)
     var eqOn by mutableStateOf(false)
     var eqGains by mutableStateOf("")
+    // 0 原唱 / 1 伴唱（左右相减消人声）
+    var vocalMode by mutableIntStateOf(0)
 
     fun init(ctx: Context) {
         if (prefs != null) return
@@ -116,6 +118,7 @@ object AppSettings {
         mixWithOthers = p.getBoolean("pb.mix", false)
         eqOn = p.getBoolean("eq.on", false)
         eqGains = p.getString("eq.gains", "").orEmpty()
+        vocalMode = p.getInt("pb.vocal", 0)
     }
 
     fun persist() {
@@ -162,6 +165,7 @@ object AppSettings {
             ?.putBoolean("pb.mix", mixWithOthers)
             ?.putBoolean("eq.on", eqOn)
             ?.putString("eq.gains", eqGains)
+            ?.putInt("pb.vocal", vocalMode)
             ?.apply()
     }
 
