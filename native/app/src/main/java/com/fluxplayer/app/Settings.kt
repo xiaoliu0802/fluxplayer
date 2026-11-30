@@ -30,6 +30,7 @@ object AppSettings {
     var showMiniPlayer by mutableStateOf(true)
     var miniLyric by mutableStateOf(true)
     var carMode by mutableStateOf(false)
+    var carAuto by mutableStateOf(true)
     var showSpectrum by mutableStateOf(false)
 
     // 歌词
@@ -84,6 +85,7 @@ object AppSettings {
         showMiniPlayer = p.getBoolean("ui.mini", true)
         miniLyric = p.getBoolean("ui.minilyric", true)
         carMode = p.getBoolean("ui.car", false)
+        carAuto = p.getBoolean("ui.car.auto", true)
         showSpectrum = p.getBoolean("ui.spectrum", false)
         lyricSize = p.getInt("ly.size", 17)
         lyricCenter = p.getBoolean("ly.center", false)
@@ -129,6 +131,7 @@ object AppSettings {
             ?.putBoolean("ui.mini", showMiniPlayer)
             ?.putBoolean("ui.minilyric", miniLyric)
             ?.putBoolean("ui.car", carMode)
+            ?.putBoolean("ui.car.auto", carAuto)
             ?.putBoolean("ui.spectrum", showSpectrum)
             ?.putInt("ly.size", lyricSize)
             ?.putBoolean("ly.center", lyricCenter)
@@ -219,3 +222,12 @@ object AppSettings {
 val BitrateOptions = listOf(0 to "原始", 320 to "320k", 192 to "192k", 128 to "128k")
 val SpeedOptions = listOf(0.8f, 1.0f, 1.25f, 1.5f, 2.0f)
 val SeekStepOptions = listOf(5, 10, 15, 30)
+
+/** 当前是否用大屏/车机排版：由屏幕宽度自动判断，也可以手动强制打开。 */
+object UiMode {
+    var car by mutableStateOf(false)
+
+    /** 屏幕够宽就以车机方式排版，换手机换车都不用再手调。 */
+    fun shouldUseCar(cfg: android.content.res.Configuration): Boolean =
+        AppSettings.carMode || (AppSettings.carAuto && cfg.smallestScreenWidthDp >= 600)
+}

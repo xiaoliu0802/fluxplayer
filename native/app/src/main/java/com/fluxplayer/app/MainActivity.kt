@@ -166,6 +166,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.TextStyle
@@ -411,19 +412,23 @@ fun AppRoot(controller: MediaController?) {
     BackHandler(enabled = stack.size > 1) { stack = stack.dropLast(1) }
 
     val playerOpen = current is Screen.Player
+    // 大屏/车机排版：按屏幕宽度自动判断，换设备不用再手调
+    val cfg = LocalConfiguration.current
+    val carUi = UiMode.shouldUseCar(cfg)
+    if (UiMode.car != carUi) UiMode.car = carUi
     // 车机模式：锁横屏；内容整块避开系统栏（横屏时侧边键常在左侧，绝不压在按钮上）
-    LaunchedEffect(AppSettings.carMode) {
+    LaunchedEffect(carUi) {
         val act = context as? Activity ?: return@LaunchedEffect
-        act.requestedOrientation = if (AppSettings.carMode) {
+        act.requestedOrientation = if (carUi) {
             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         } else {
             ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         }
     }
     // 车机上开车途中不能自己熄屏
-    DisposableEffect(AppSettings.carMode) {
+    DisposableEffect(carUi) {
         val window = (context as? Activity)?.window
-        if (AppSettings.carMode && window != null) {
+        if (carUi && window != null) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } else {
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -444,7 +449,7 @@ fun AppRoot(controller: MediaController?) {
             .fillMaxSize()
             .background(if (playerOpen) c.playerBg else c.page)
             .then(
-                if (AppSettings.carMode) {
+                if (carUi) {
                     Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
                 } else {
                     Modifier
@@ -454,7 +459,7 @@ fun AppRoot(controller: MediaController?) {
         Box(
             Modifier
                 .fillMaxSize()
-                .then(if (playerOpen || AppSettings.carMode) Modifier else Modifier.statusBarsPadding().navigationBarsPadding())
+                .then(if (playerOpen || carUi) Modifier else Modifier.statusBarsPadding().navigationBarsPadding())
         ) {
             when (current) {
             is Screen.Home -> HomeScreen(
@@ -504,7 +509,7 @@ fun AppRoot(controller: MediaController?) {
                 onBack = { stack = stack.dropLast(1) },
             )
 
-            Screen.Player -> if (AppSettings.carMode) {
+            Screen.Player -> if (carUi) {
                 CarPlayerScreen(
                     controller = controller,
                     onBack = { stack = stack.dropLast(1) },
@@ -732,7 +737,7 @@ fun SearchScreen(
 @Composable
 fun GenreRow(g: Genre, stat: Pair<Int, Int>?, onClick: () -> Unit) {
     val c = colors()
-    val car = AppSettings.carMode
+    val car = UiMode.car
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = if (car) 12.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -844,29 +849,30 @@ fun HomeScreen(
         }
     }
 
-    if (AppSettings.carMode) {
-        // 车机模式：tab 竖排在左侧，内容在右
-        Row(Modifier.fillMaxSize().padding(start = 10.dp, end = 14.dp)) {
+    if (UiMode.car) {
+        // 车机模式：tab 竖排在左侧，内容在右；尺寸随屏宽等比缩放
+        val s = carScale()
+        Row(Modifier.fillMaxSize().padding(start = (10 * s).dp, end = (14 * s).dp)) {
             Column(
                 Modifier
-                    .width(136.dp)
+                    .width((136 * s).dp)
                     .fillMaxHeight()
                     .verticalScroll(rememberScrollState())
-                    .padding(vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                    .padding(vertical = (12 * s).dp),
+                verticalArrangement = Arrangement.spacedBy((10 * s).dp),
             ) {
                 Row(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                    horizontalArrangement = Arrangement.spacedBy((4 * s).dp, Alignment.CenterHorizontally),
                 ) {
-                    IconButton(onClick = onSearch, modifier = Modifier.size(56.dp)) {
-                        Icon(Icons.Rounded.Search, contentDescription = "搜索", tint = c.sub, modifier = Modifier.size(24.dp))
+                    IconButton(onClick = onSearch, modifier = Modifier.size((56 * s).dp)) {
+                        Icon(Icons.Rounded.Search, contentDescription = "搜索", tint = c.sub, modifier = Modifier.size((24 * s).dp))
                     }
-                    IconButton(onClick = onSettings, modifier = Modifier.size(56.dp)) {
-                        Icon(Icons.Rounded.Settings, contentDescription = "设置", tint = c.sub, modifier = Modifier.size(24.dp))
+                    IconButton(onClick = onSettings, modifier = Modifier.size((56 * s).dp)) {
+                        Icon(Icons.Rounded.Settings, contentDescription = "设置", tint = c.sub, modifier = Modifier.size((24 * s).dp))
                     }
                 }
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height((2 * s).dp))
                 tabs.forEachIndexed { i, n ->
                     val on = tab == i
                     Surface(
@@ -877,8 +883,8 @@ fun HomeScreen(
                     ) {
                         Text(
                             n,
-                            modifier = Modifier.padding(vertical = 14.dp),
-                            fontSize = 16.sp,
+                            modifier = Modifier.padding(vertical = (14 * s).dp),
+                            fontSize = (16 * s).sp,
                             fontWeight = FontWeight.Bold,
                             color = if (on) Color.White else c.sub,
                             textAlign = TextAlign.Center,
@@ -886,13 +892,13 @@ fun HomeScreen(
                     }
                 }
             }
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width((14 * s).dp))
             Column(Modifier.weight(1f).fillMaxHeight()) {
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height((12 * s).dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         "FluxPlayer",
-                        fontSize = 22.sp,
+                        fontSize = (22 * s).sp,
                         fontWeight = FontWeight.Bold,
                         color = c.ink,
                         letterSpacing = 0.5.sp,
@@ -900,7 +906,7 @@ fun HomeScreen(
                     Spacer(Modifier.weight(1f))
                     ServerChip(connected = Repo.api != null, demo = Repo.demo, onClick = onServer)
                 }
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height((12 * s).dp))
                 HomeContent(tab, controller, onAlbum, onPlaylist, onArtist, onGenre)
             }
         }
@@ -1557,7 +1563,7 @@ fun ArtistScreen(
 @Composable
 fun TrackRow(track: Track, playing: Boolean, controller: MediaController? = null, onClick: () -> Unit) {
     val c = colors()
-    val car = AppSettings.carMode
+    val car = UiMode.car
     var menu by remember { mutableStateOf(false) }
     Row(
         Modifier
@@ -2424,8 +2430,19 @@ fun SettingsScreen(controller: MediaController?, onBack: () -> Unit, onLogin: ()
                     }
                     HorizontalDivider(Modifier.padding(vertical = 12.dp), color = c.divider)
                     SwitchRow(
-                        title = "车机模式",
-                        desc = "锁横屏、超大按钮；播放页左右留边避开系统按键",
+                        title = "自动适配屏幕",
+                        desc = "宽屏设备（车机、平板）自动横屏并切到车机布局，换手机换车都不用再调",
+                        checked = AppSettings.carAuto,
+                        onChange = {
+                            AppSettings.carAuto = it
+                            AppSettings.persist()
+                            UiMode.car = false
+                        },
+                    )
+                    HorizontalDivider(Modifier.padding(vertical = 12.dp), color = c.divider)
+                    SwitchRow(
+                        title = "强制车机模式",
+                        desc = "手机上也想用横屏大按钮时打开；关闭则交给上面的自动判断",
                         checked = AppSettings.carMode,
                         onChange = {
                             AppSettings.carMode = it
@@ -3220,9 +3237,17 @@ fun LoginScreen(onDone: () -> Unit, onBack: () -> Unit) {
     }
 }
 
+/** 车机布局按屏宽等比缩放：1280dp 为基准，限制在 0.85~1.45 之间。 */
+@Composable
+fun carScale(): Float {
+    val w = LocalConfiguration.current.screenWidthDp
+    return (w / 1280f).coerceIn(0.85f, 1.45f)
+}
+
 @Composable
 fun EmptyBox(text: String) {
     val c = colors()
+
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Text(text, fontSize = 13.sp, color = c.sub, textAlign = TextAlign.Center, lineHeight = 20.sp)
     }
@@ -3374,6 +3399,8 @@ fun CarPlayerScreen(
     val ink = Color(0xFFF2F5FB)
     val dim = Color(0x8FFFFFFF)
 
+    val s = carScale()
+
     Box(Modifier.fillMaxSize().background(Color(0xFF0B0E14))) {
         if (Now.artwork != null) {
             AsyncImage(
@@ -3399,23 +3426,23 @@ fun CarPlayerScreen(
         )
 
         Row(
-            Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(24.dp),
+            Modifier.fillMaxSize().padding(horizontal = (24 * s).dp, vertical = (14 * s).dp),
+            horizontalArrangement = Arrangement.spacedBy((24 * s).dp),
         ) {
             Column(Modifier.weight(0.54f).fillMaxHeight(), verticalArrangement = Arrangement.SpaceBetween) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBack, modifier = Modifier.size(52.dp)) {
-                        Icon(Icons.Rounded.ArrowBackIosNew, contentDescription = "返回", tint = ink, modifier = Modifier.size(22.dp))
+                    IconButton(onClick = onBack, modifier = Modifier.size((52 * s).dp)) {
+                        Icon(Icons.Rounded.ArrowBackIosNew, contentDescription = "返回", tint = ink, modifier = Modifier.size((22 * s).dp))
                     }
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    CarDisc(Now.artwork, Now.playing)
-                    Spacer(Modifier.width(20.dp))
+                    CarDisc(Now.artwork, Now.playing, (152 * s).dp)
+                    Spacer(Modifier.width((20 * s).dp))
                     Column(Modifier.weight(1f)) {
                         Text(
                             Now.title.ifEmpty { "未在播放" },
-                            fontSize = 26.sp,
+                            fontSize = (26 * s).sp,
                             fontWeight = FontWeight.Bold,
                             color = ink,
                             maxLines = 2,
@@ -3423,11 +3450,11 @@ fun CarPlayerScreen(
                         )
                         Text(
                             Now.artist,
-                            fontSize = 15.sp,
+                            fontSize = (15 * s).sp,
                             color = dim,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 6.dp),
+                            modifier = Modifier.padding(top = (6 * s).dp),
                         )
                     }
                 }
@@ -3449,41 +3476,41 @@ fun CarPlayerScreen(
                         large = true,
                     )
                     Row(Modifier.fillMaxWidth().padding(top = 2.dp)) {
-                        Text(mmss(if (dragging) (dragValue * dur).toLong() else Now.position), fontSize = 12.sp, color = dim)
+                        Text(mmss(if (dragging) (dragValue * dur).toLong() else Now.position), fontSize = (12 * s).sp, color = dim)
                         Spacer(Modifier.weight(1f))
-                        Text(mmss(dur), fontSize = 12.sp, color = dim)
+                        Text(mmss(dur), fontSize = (12 * s).sp, color = dim)
                     }
                 }
 
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    horizontalArrangement = Arrangement.spacedBy((18 * s).dp),
                 ) {
-                    IconButton(onClick = { controller?.seekToPreviousMediaItem() }, modifier = Modifier.size(64.dp)) {
-                        Icon(Icons.Rounded.SkipPrevious, contentDescription = "上一首", tint = ink, modifier = Modifier.size(40.dp))
+                    IconButton(onClick = { controller?.seekToPreviousMediaItem() }, modifier = Modifier.size((64 * s).dp)) {
+                        Icon(Icons.Rounded.SkipPrevious, contentDescription = "上一首", tint = ink, modifier = Modifier.size((40 * s).dp))
                     }
                     Surface(
                         onClick = { if (Now.playing) controller?.pause() else controller?.play() },
                         shape = CircleShape,
                         color = c.accent,
-                        modifier = Modifier.size(94.dp),
+                        modifier = Modifier.size((94 * s).dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             if (Now.buffering) {
-                                CircProgress(34.dp, Color.White)
+                                CircProgress((34 * s).dp, Color.White)
                             } else {
                                 Icon(
                                     if (Now.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                     contentDescription = "播放/暂停",
                                     tint = Color.White,
-                                    modifier = Modifier.size(50.dp),
+                                    modifier = Modifier.size((50 * s).dp),
                                 )
                             }
                         }
                     }
-                    IconButton(onClick = { controller?.seekToNextMediaItem() }, modifier = Modifier.size(64.dp)) {
-                        Icon(Icons.Rounded.SkipNext, contentDescription = "下一首", tint = ink, modifier = Modifier.size(40.dp))
+                    IconButton(onClick = { controller?.seekToNextMediaItem() }, modifier = Modifier.size((64 * s).dp)) {
+                        Icon(Icons.Rounded.SkipNext, contentDescription = "下一首", tint = ink, modifier = Modifier.size((40 * s).dp))
                     }
                     Spacer(Modifier.weight(1f))
                     IconButton(onClick = { cyclePlayMode(controller) }, modifier = Modifier.size(56.dp)) {
@@ -3539,10 +3566,10 @@ fun CarPlayerScreen(
                                     Now.markSeek(t)
                                     controller?.seekTo(t)
                                 }
-                                .padding(vertical = 8.dp),
-                            fontSize = if (on) 32.sp else 20.sp,
+                                .padding(vertical = (8 * s).dp),
+                            fontSize = if (on) (32 * s).sp else (20 * s).sp,
                             fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
-                            lineHeight = if (on) 44.sp else 28.sp,
+                            lineHeight = if (on) (44 * s).sp else (28 * s).sp,
                             color = if (on) lyricColor() else Color.White.copy(alpha = (0.58f - dist * 0.05f).coerceIn(0.12f, 0.58f)),
                             maxLines = 3,
                             overflow = TextOverflow.Ellipsis,
@@ -4514,7 +4541,7 @@ fun TransportBar(
 }
 
 @Composable
-fun CarDisc(artwork: Any?, playing: Boolean) {
+fun CarDisc(artwork: Any?, playing: Boolean, size: Dp = 152.dp) {
     val inf = rememberInfiniteTransition(label = "cardisc")
     val angle by inf.animateFloat(
         initialValue = 0f,
@@ -4523,7 +4550,7 @@ fun CarDisc(artwork: Any?, playing: Boolean) {
         label = "angle",
     )
     Box(
-        Modifier.size(152.dp),
+        Modifier.size(size),
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -4867,3 +4894,5 @@ fun LyricSettingsSheet(onClose: () -> Unit) {
             }
         }
 }
+
+
