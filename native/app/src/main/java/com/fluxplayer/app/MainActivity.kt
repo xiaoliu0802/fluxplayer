@@ -897,11 +897,10 @@ fun HomeScreen(
                 Spacer(Modifier.height((12 * s).dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "FluxPlayer",
+                        tabs.getOrElse(tab) { "" },
                         fontSize = (22 * s).sp,
                         fontWeight = FontWeight.Bold,
                         color = c.ink,
-                        letterSpacing = 0.5.sp,
                     )
                     Spacer(Modifier.weight(1f))
                     ServerChip(connected = Repo.api != null, demo = Repo.demo, onClick = onServer)
@@ -915,11 +914,10 @@ fun HomeScreen(
             Spacer(Modifier.height(14.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "FluxPlayer",
+                    tabs.getOrElse(tab) { "" },
                     fontSize = 25.sp,
                     fontWeight = FontWeight.Bold,
                     color = c.ink,
-                    letterSpacing = 0.5.sp,
                 )
                 Spacer(Modifier.weight(1f))
                 IconButton(onClick = onSearch, modifier = Modifier.size(38.dp)) {
@@ -3723,7 +3721,7 @@ fun PlayerScreen(
                     Spacer(Modifier.height(12.dp))
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            Now.title.ifEmpty { "FluxPlayer" },
+                            Now.title.ifEmpty { " " },
                             modifier = Modifier.weight(1f),
                             fontSize = 21.sp,
                             fontWeight = FontWeight.Bold,
@@ -3832,7 +3830,7 @@ fun PlayerScreen(
                     Spacer(Modifier.height(12.dp))
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            Now.title.ifEmpty { "FluxPlayer" },
+                            Now.title.ifEmpty { " " },
                             modifier = Modifier.weight(1f),
                             fontSize = 21.sp,
                             fontWeight = FontWeight.Bold,
