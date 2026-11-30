@@ -836,6 +836,11 @@ fun HomeScreen(
         }
     }
 
+    // 搜索状态下的返回：先清搜索，别把整个 App 退掉（手势右滑就是系统返回）
+    BackHandler(enabled = q.isNotBlank()) {
+        onQuery("")
+    }
+
     LaunchedEffect(tab) {
         if (tab == 0 && Repo.api != null && !Repo.demo && !Repo.songsDone) {
             runCatching { Repo.loadAllSongs() }
@@ -868,7 +873,10 @@ fun HomeScreen(
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = if (on) c.accent else c.field,
-                        onClick = { onTab(i) },
+                        onClick = {
+                            if (q.isNotBlank()) onQuery("")
+                            onTab(i)
+                        },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
