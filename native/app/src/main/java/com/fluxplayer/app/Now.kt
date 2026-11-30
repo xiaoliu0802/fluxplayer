@@ -50,16 +50,22 @@ object Now {
         position = target
     }
 
-    private var bound = false
+    private var boundTo: MediaController? = null
+
+    private val listener = object : Player.Listener {
+        override fun onEvents(player: Player, events: Player.Events) {
+            sync(player)
+        }
+    }
 
     fun bind(c: MediaController) {
-        if (bound) return
-        bound = true
-        c.addListener(object : Player.Listener {
-            override fun onEvents(player: Player, events: Player.Events) {
-                sync(player)
-            }
-        })
+        if (boundTo === c) {
+            sync(c)
+            return
+        }
+        boundTo?.let { old -> runCatching { old.removeListener(listener) } }
+        boundTo = c
+        c.addListener(listener)
         sync(c)
         c.setPlaybackSpeed(AppSettings.speed)
     }

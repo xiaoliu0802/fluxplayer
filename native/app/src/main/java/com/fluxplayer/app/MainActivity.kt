@@ -335,6 +335,8 @@ fun AppRoot(controller: MediaController?) {
             if (p.duration > 0) Now.duration = p.duration
             Now.playing = p.isPlaying
             Now.buffering = p.playbackState == Player.STATE_BUFFERING
+            // 兜底：当前曲目变了就直接整份同步，避免某次事件没收到导致标题/歌词停在上一首
+            if (p.currentMediaItem?.mediaId != Now.mediaId) Now.sync(p)
             // 每 5 秒记一次播放现场，供“自动播放上次列表”恢复
             tick++
             if (tick % 42 == 0 && p.mediaItemCount > 0 && Now.queue.isNotEmpty()) {
@@ -3229,36 +3231,6 @@ fun LoginScreen(onDone: () -> Unit, onBack: () -> Unit) {
     }
 }
 
-/** KTV 式「原 / 伴」切换：伴唱用左右声道相减抵消居中的人声。 */
-@Composable
-fun VocalToggle(compact: Boolean = false) {
-    val c = colors()
-    Row(
-        Modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(Color(0x1FFFFFFF)),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        listOf("原", "伴").forEachIndexed { i, label ->
-            val on = AppSettings.vocalMode == i
-            Text(
-                label,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(if (on) c.accent else Color.Transparent)
-                    .clickable {
-                        AppSettings.vocalMode = i
-                        AppSettings.persist()
-                        VocalCut.processor.enabled = i == 1
-                    }
-                    .padding(horizontal = if (compact) 10.dp else 12.dp, vertical = 5.dp),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                color = if (on) Color.White else Color(0x99FFFFFF),
-            )
-        }
-    }
-}
 
 /** 车机布局按屏宽等比缩放：1280dp 为基准，限制在 0.85~1.45 之间。 */
 @Composable
@@ -3552,7 +3524,6 @@ fun CarPlayerScreen(
                     IconButton(onClick = onQueue, modifier = Modifier.size(56.dp)) {
                         Icon(Icons.Rounded.QueueMusic, contentDescription = "播放列表", tint = dim, modifier = Modifier.size(30.dp))
                     }
-                    VocalToggle(compact = true)
                     IconButton(onClick = { showLyricSettings = true }, modifier = Modifier.size(52.dp)) {
                         Icon(Icons.Rounded.Tune, contentDescription = "歌词设置", tint = dim, modifier = Modifier.size(28.dp))
                     }
@@ -3724,7 +3695,6 @@ fun PlayerScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        VocalToggle()
                     }
                     Text(
                         Now.artist.ifEmpty { " " },
@@ -3833,7 +3803,6 @@ fun PlayerScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        VocalToggle()
                     }
                     Text(
                         Now.artist.ifEmpty { " " },
