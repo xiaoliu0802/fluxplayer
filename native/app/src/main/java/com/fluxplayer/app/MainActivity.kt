@@ -81,6 +81,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.CircleShape
@@ -152,6 +153,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.CornerRadius
@@ -288,6 +290,8 @@ fun AppRoot(controller: MediaController?) {
     val c = colors()
     val scope = rememberCoroutineScope()
     var stack by remember { mutableStateOf(listOf<Screen>(Screen.Home(0))) }
+    // 首页搜索词提到这里，去播放页再回来不会丢
+    var homeQuery by remember { mutableStateOf("") }
     var queueOpen by remember { mutableStateOf(false) }
     var miniLines by remember { mutableStateOf<List<LyricLine>>(emptyList()) }
     val current = stack.last()
@@ -464,11 +468,12 @@ fun AppRoot(controller: MediaController?) {
             when (current) {
             is Screen.Home -> HomeScreen(
                 tab = current.tab,
+                query = homeQuery,
+                onQuery = { homeQuery = it },
                 controller = controller,
                 onTab = { t -> stack = stack.dropLast(1) + Screen.Home(t) },
                 onServer = { stack = stack + Screen.Login },
                 onSettings = { stack = stack + Screen.Settings },
-                onSearch = { stack = stack + Screen.Search },
                 onAlbum = { a ->
                     stack = stack + Screen.Detail(false, a.id, a.name, a.artist, a.coverId, a.demoRes, a.count)
                 },
@@ -544,16 +549,7 @@ fun AppRoot(controller: MediaController?) {
                 },
             )
 
-            Screen.Search -> SearchScreen(
-                controller = controller,
-                onBack = { stack = stack.dropLast(1) },
-                onAlbum = { a ->
-                    stack = stack + Screen.Detail(false, a.id, a.name, a.artist, a.coverId, a.demoRes, a.count)
-                },
-                onArtist = { a ->
-                    stack = stack + Screen.Artist(a.id, a.name, a.coverId, a.demoRes)
-                },
-            )
+            Screen.Search -> Unit
 
             Screen.Settings -> SettingsScreen(
                 controller = controller,
@@ -582,122 +578,95 @@ fun AppRoot(controller: MediaController?) {
 // ---------------------------------------------------------------- 首页
 
 @Composable
-fun SearchScreen(
+fun SearchField(
+    value: String,
+    onChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    height: Dp = 42.dp,
+    fontSize: Float = 14f,
+) {
+    val c = colors()
+    val keyboard = LocalSoftwareKeyboardController.current
+    Surface(
+        shape = RoundedCornerShape(height / 2),
+        color = c.field,
+        modifier = modifier.height(height),
+    ) {
+        Row(
+            Modifier.fillMaxSize().padding(start = 12.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Rounded.Search, contentDescription = null, tint = c.sub, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            BasicTextField(
+                value = value,
+                onValueChange = onChange,
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+                textStyle = TextStyle(fontSize = fontSize.sp, color = c.ink, fontWeight = FontWeight.Medium),
+                cursorBrush = SolidColor(c.accent),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                decorationBox = { inner ->
+                    if (value.isEmpty()) {
+                        Text(
+                            "搜索歌曲、专辑、艺术家",
+                            fontSize = fontSize.sp,
+                            color = c.sub,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    inner()
+                },
+            )
+            if (value.isNotEmpty()) {
+                IconButton(onClick = { onChange("") }, modifier = Modifier.size(30.dp)) {
+                    Icon(Icons.Rounded.Close, contentDescription = "清空", tint = c.sub, modifier = Modifier.size(14.dp))
+                }
+            }
+        }
+    }
+}
+
+/** 搜索结果列表，直接铺在首页里，不占用独立页面。 */
+@Composable
+fun SearchResults(
     controller: MediaController?,
-    onBack: () -> Unit,
+    query: String,
+    hit: SearchHit?,
+    loading: Boolean,
     onAlbum: (Album) -> Unit,
     onArtist: (Artist) -> Unit,
 ) {
     val c = colors()
     val context = LocalContext.current
-    var q by remember { mutableStateOf("") }
-    var loading by remember { mutableStateOf(false) }
-    var hit by remember { mutableStateOf<SearchHit?>(null) }
-    var searched by remember { mutableStateOf("") }
-    val focus = remember { FocusRequester() }
-    val keyboard = LocalSoftwareKeyboardController.current
-
-    LaunchedEffect(Unit) {
-        delay(150)
-        runCatching { focus.requestFocus() }
-    }
-
-    // 边打边搜：输入停 350ms 直接出结果，不用手动点搜索
-    LaunchedEffect(q) {
-        val term = q.trim()
-        if (term.isEmpty()) {
-            hit = null
-            searched = ""
-            loading = false
-            return@LaunchedEffect
-        }
-        loading = true
-        delay(350)
-        val r = Repo.search(term)
-        if (q.trim() == term) {
-            hit = r
-            searched = term
-            loading = false
-        }
-    }
-
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        Spacer(Modifier.height(6.dp))
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            IconButton(onClick = onBack, modifier = Modifier.size(38.dp)) {
-                Icon(Icons.Rounded.ArrowBackIosNew, contentDescription = "返回", tint = c.ink, modifier = Modifier.size(17.dp))
-            }
-            Text(
-                "搜索",
-                modifier = Modifier.weight(1f),
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                color = c.ink,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.width(38.dp))
-        }
-        Spacer(Modifier.height(14.dp))
-
-        OutlinedTextField(
-            value = q,
-            onValueChange = { q = it },
-            modifier = Modifier.fillMaxWidth().focusRequester(focus),
-            placeholder = { Text("搜索歌曲、专辑、艺术家", fontSize = 14.sp, color = c.sub) },
-            singleLine = true,
-            shape = RoundedCornerShape(28.dp),
-            textStyle = TextStyle(fontSize = 14.sp, color = c.ink),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-            trailingIcon = {
-                when {
-                    q.isNotEmpty() -> IconButton(onClick = { q = "" }, modifier = Modifier.size(36.dp)) {
-                        Icon(Icons.Rounded.Close, contentDescription = "清空", tint = c.sub, modifier = Modifier.size(16.dp))
-                    }
-
-                    loading -> Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), color = c.sub, strokeWidth = 2.dp)
-                    }
-                }
-            },
-            colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = Color.White,
-                unfocusedContainerColor = Color.White,
-                focusedBorderColor = Color.White,
-                unfocusedBorderColor = Color.White,
-                cursorColor = c.accent,
-            ),
-        )
-        Spacer(Modifier.height(14.dp))
-
-        val results = hit
+    Box(Modifier.fillMaxSize()) {
         when {
-            q.trim().isEmpty() -> EmptyBox("边打边搜\n输入歌名、专辑或艺术家，下面直接出结果")
-
-            results == null && loading -> Box(
+            hit == null -> Box(
                 Modifier.fillMaxWidth().padding(top = 40.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 CircularProgressIndicator(modifier = Modifier.size(22.dp), color = c.accent, strokeWidth = 2.dp)
             }
 
-            results == null || results.isEmpty -> EmptyBox("没搜到「${searched.ifEmpty { q.trim() }}」")
+            hit.isEmpty -> EmptyBox("没搜到「$query」")
 
             else -> LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = if (AppSettings.showMiniPlayer) 96.dp else 16.dp),
             ) {
-                if (results.songs.isNotEmpty()) {
+                if (hit.songs.isNotEmpty()) {
                     item { GroupTitle("歌曲") }
-                    items(results.songs, key = { "s" + it.id }) { t ->
+                    items(hit.songs, key = { "s" + it.id }) { t ->
                         TrackRow(t, Now.mediaId == t.id, controller) {
-                            startPlay(controller, results.songs, results.songs.indexOf(t), context)
+                            startPlay(controller, hit.songs, hit.songs.indexOf(t), context)
                         }
                     }
                 }
-                if (results.albums.isNotEmpty()) {
+                if (hit.albums.isNotEmpty()) {
                     item { GroupTitle("专辑") }
-                    items(results.albums, key = { "a" + it.id }) { a ->
+                    items(hit.albums, key = { "a" + it.id }) { a ->
                         Row(
                             Modifier.fillMaxWidth().clickable { onAlbum(a) }.padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -712,9 +681,9 @@ fun SearchScreen(
                         }
                     }
                 }
-                if (results.artists.isNotEmpty()) {
+                if (hit.artists.isNotEmpty()) {
                     item { GroupTitle("艺术家") }
-                    items(results.artists, key = { "r" + it.id }) { a ->
+                    items(hit.artists, key = { "r" + it.id }) { a ->
                         Row(
                             Modifier.fillMaxWidth().clickable { onArtist(a) }.padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -830,11 +799,12 @@ fun GenreScreen(
 @Composable
 fun HomeScreen(
     tab: Int,
+    query: String,
+    onQuery: (String) -> Unit,
     controller: MediaController?,
     onTab: (Int) -> Unit,
     onServer: () -> Unit,
     onSettings: () -> Unit,
-    onSearch: () -> Unit,
     onAlbum: (Album) -> Unit,
     onPlaylist: (Playlist) -> Unit,
     onArtist: (Artist) -> Unit,
@@ -842,6 +812,27 @@ fun HomeScreen(
 ) {
     val c = colors()
     val tabs = listOf("歌曲", "歌单", "专辑", "艺术家", "流派", "随机电台", "收藏")
+
+    val q = query
+    var hit by remember { mutableStateOf<SearchHit?>(null) }
+    var searching by remember { mutableStateOf(false) }
+
+    // 边打边搜：停手 350ms 就在当前页出结果，不跳页
+    LaunchedEffect(q) {
+        val term = q.trim()
+        if (term.isEmpty()) {
+            hit = null
+            searching = false
+            return@LaunchedEffect
+        }
+        searching = true
+        delay(350)
+        val r = Repo.search(term)
+        if (q.trim() == term) {
+            hit = r
+            searching = false
+        }
+    }
 
     LaunchedEffect(tab) {
         if (tab == 0 && Repo.api != null && !Repo.demo && !Repo.songsDone) {
@@ -865,9 +856,6 @@ fun HomeScreen(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy((4 * s).dp, Alignment.CenterHorizontally),
                 ) {
-                    IconButton(onClick = onSearch, modifier = Modifier.size((56 * s).dp)) {
-                        Icon(Icons.Rounded.Search, contentDescription = "搜索", tint = c.sub, modifier = Modifier.size((24 * s).dp))
-                    }
                     IconButton(onClick = onSettings, modifier = Modifier.size((56 * s).dp)) {
                         Icon(Icons.Rounded.Settings, contentDescription = "设置", tint = c.sub, modifier = Modifier.size((24 * s).dp))
                     }
@@ -896,60 +884,66 @@ fun HomeScreen(
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 Spacer(Modifier.height((12 * s).dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        tabs.getOrElse(tab) { "" },
-                        fontSize = (22 * s).sp,
-                        fontWeight = FontWeight.Bold,
-                        color = c.ink,
+                    SearchField(
+                        value = q,
+                        onChange = { onQuery(it) },
+                        modifier = Modifier.weight(1f),
+                        height = (44 * s).dp,
+                        fontSize = 14f * s,
                     )
-                    Spacer(Modifier.weight(1f))
+                    Spacer(Modifier.width((10 * s).dp))
                     ServerChip(connected = Repo.api != null, demo = Repo.demo, onClick = onServer)
                 }
                 Spacer(Modifier.height((12 * s).dp))
-                HomeContent(tab, controller, onAlbum, onPlaylist, onArtist, onGenre)
+                if (q.isNotBlank()) {
+                    SearchResults(controller, q.trim(), hit, searching, onAlbum, onArtist)
+                } else {
+                    HomeContent(tab, controller, onAlbum, onPlaylist, onArtist, onGenre)
+                }
             }
         }
     } else {
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
             Spacer(Modifier.height(14.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    tabs.getOrElse(tab) { "" },
-                    fontSize = 25.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = c.ink,
+                SearchField(
+                    value = q,
+                    onChange = { onQuery(it) },
+                    modifier = Modifier.weight(1f),
                 )
-                Spacer(Modifier.weight(1f))
-                IconButton(onClick = onSearch, modifier = Modifier.size(38.dp)) {
-                    Icon(Icons.Rounded.Search, contentDescription = "搜索", tint = c.sub, modifier = Modifier.size(20.dp))
-                }
+                Spacer(Modifier.width(6.dp))
                 IconButton(onClick = onSettings, modifier = Modifier.size(38.dp)) {
                     Icon(Icons.Rounded.Settings, contentDescription = "设置", tint = c.sub, modifier = Modifier.size(20.dp))
                 }
                 ServerChip(connected = Repo.api != null, demo = Repo.demo, onClick = onServer)
             }
-            Spacer(Modifier.height(16.dp))
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                tabs.forEachIndexed { i, n ->
-                    val on = tab == i
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = if (on) c.accent else c.field,
-                        onClick = { onTab(i) },
-                        modifier = Modifier.padding(end = 6.dp),
-                    ) {
-                        Text(
-                            n,
-                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (on) Color.White else c.sub,
-                        )
+            if (q.isNotBlank()) {
+                Spacer(Modifier.height(14.dp))
+                SearchResults(controller, q.trim(), hit, searching, onAlbum, onArtist)
+            } else {
+                Spacer(Modifier.height(16.dp))
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                    tabs.forEachIndexed { i, n ->
+                        val on = tab == i
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = if (on) c.accent else c.field,
+                            onClick = { onTab(i) },
+                            modifier = Modifier.padding(end = 6.dp),
+                        ) {
+                            Text(
+                                n,
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (on) Color.White else c.sub,
+                            )
+                        }
                     }
                 }
+                Spacer(Modifier.height(14.dp))
+                HomeContent(tab, controller, onAlbum, onPlaylist, onArtist, onGenre)
             }
-            Spacer(Modifier.height(14.dp))
-            HomeContent(tab, controller, onAlbum, onPlaylist, onArtist, onGenre)
         }
     }
 }
