@@ -19,6 +19,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.view.View
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -45,7 +46,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -131,6 +132,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
@@ -416,6 +418,16 @@ fun AppRoot(controller: MediaController?) {
             ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         }
     }
+    // 车机上开车途中不能自己熄屏
+    DisposableEffect(AppSettings.carMode) {
+        val window = (context as? Activity)?.window
+        if (AppSettings.carMode && window != null) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    }
     SideEffect {
         val window = (context as Activity).window
         val light = !playerOpen && !dark
@@ -431,7 +443,7 @@ fun AppRoot(controller: MediaController?) {
             .background(if (playerOpen) c.playerBg else c.page)
             .then(
                 if (AppSettings.carMode) {
-                    Modifier.windowInsetsPadding(WindowInsets.systemBars)
+                    Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
                 } else {
                     Modifier
                 }
@@ -440,7 +452,7 @@ fun AppRoot(controller: MediaController?) {
         Box(
             Modifier
                 .fillMaxSize()
-                .then(if (playerOpen) Modifier else Modifier.statusBarsPadding().navigationBarsPadding())
+                .then(if (playerOpen || AppSettings.carMode) Modifier else Modifier.statusBarsPadding().navigationBarsPadding())
         ) {
             when (current) {
             is Screen.Home -> HomeScreen(
@@ -718,21 +730,22 @@ fun SearchScreen(
 @Composable
 fun GenreRow(g: Genre, stat: Pair<Int, Int>?, onClick: () -> Unit) {
     val c = colors()
+    val car = AppSettings.carMode
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = if (car) 12.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).background(c.field),
+            Modifier.size(if (car) 52.dp else 44.dp).clip(RoundedCornerShape(8.dp)).background(c.field),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Rounded.PlaylistPlay, contentDescription = null, tint = c.accent, modifier = Modifier.size(20.dp))
+            Icon(Icons.Rounded.PlaylistPlay, contentDescription = null, tint = c.accent, modifier = Modifier.size(if (car) 24.dp else 20.dp))
         }
-        Spacer(Modifier.width(11.dp))
+        Spacer(Modifier.width(if (car) 14.dp else 11.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 g.name,
-                fontSize = 13.sp,
+                fontSize = if (car) 15.sp else 13.sp,
                 fontWeight = FontWeight.Bold,
                 color = c.ink,
                 maxLines = 1,
@@ -745,7 +758,7 @@ fun GenreRow(g: Genre, stat: Pair<Int, Int>?, onClick: () -> Unit) {
             }
             Text(
                 sub,
-                fontSize = 11.sp,
+                fontSize = if (car) 12.sp else 11.sp,
                 color = c.sub,
                 modifier = Modifier.padding(top = 2.dp),
             )
@@ -834,24 +847,24 @@ fun HomeScreen(
         Row(Modifier.fillMaxSize().padding(start = 10.dp, end = 14.dp)) {
             Column(
                 Modifier
-                    .width(112.dp)
+                    .width(136.dp)
                     .fillMaxHeight()
                     .verticalScroll(rememberScrollState())
                     .padding(vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Row(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
                 ) {
-                    IconButton(onClick = onSearch, modifier = Modifier.size(42.dp)) {
-                        Icon(Icons.Rounded.Search, contentDescription = "搜索", tint = c.sub, modifier = Modifier.size(21.dp))
+                    IconButton(onClick = onSearch, modifier = Modifier.size(56.dp)) {
+                        Icon(Icons.Rounded.Search, contentDescription = "搜索", tint = c.sub, modifier = Modifier.size(24.dp))
                     }
-                    IconButton(onClick = onSettings, modifier = Modifier.size(42.dp)) {
-                        Icon(Icons.Rounded.Settings, contentDescription = "设置", tint = c.sub, modifier = Modifier.size(21.dp))
+                    IconButton(onClick = onSettings, modifier = Modifier.size(56.dp)) {
+                        Icon(Icons.Rounded.Settings, contentDescription = "设置", tint = c.sub, modifier = Modifier.size(24.dp))
                     }
                 }
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(2.dp))
                 tabs.forEachIndexed { i, n ->
                     val on = tab == i
                     Surface(
@@ -862,8 +875,8 @@ fun HomeScreen(
                     ) {
                         Text(
                             n,
-                            modifier = Modifier.padding(vertical = 10.dp),
-                            fontSize = 14.sp,
+                            modifier = Modifier.padding(vertical = 14.dp),
+                            fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (on) Color.White else c.sub,
                             textAlign = TextAlign.Center,
@@ -1542,30 +1555,31 @@ fun ArtistScreen(
 @Composable
 fun TrackRow(track: Track, playing: Boolean, controller: MediaController? = null, onClick: () -> Unit) {
     val c = colors()
+    val car = AppSettings.carMode
     var menu by remember { mutableStateOf(false) }
     Row(
         Modifier
             .fillMaxWidth()
             .combinedClickable(onClick = onClick, onLongClick = { menu = true })
-            .padding(vertical = 8.dp),
+            .padding(vertical = if (car) 12.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box {
-            CoverImage(track.coverId, track.demoRes, Modifier.size(44.dp), 8.dp)
+            CoverImage(track.coverId, track.demoRes, Modifier.size(if (car) 52.dp else 44.dp), 8.dp)
             if (playing) {
                 Box(
-                    Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).background(Color(0x55000000)),
+                    Modifier.size(if (car) 52.dp else 44.dp).clip(RoundedCornerShape(8.dp)).background(Color(0x55000000)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = Color.White, modifier = Modifier.size(if (car) 21.dp else 18.dp))
                 }
             }
         }
-        Spacer(Modifier.width(11.dp))
+        Spacer(Modifier.width(if (car) 14.dp else 11.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 track.title,
-                fontSize = 13.sp,
+                fontSize = if (car) 15.sp else 13.sp,
                 fontWeight = FontWeight.Bold,
                 color = if (playing) c.accent else c.ink,
                 maxLines = 1,
@@ -1573,14 +1587,14 @@ fun TrackRow(track: Track, playing: Boolean, controller: MediaController? = null
             )
             Text(
                 track.artist,
-                fontSize = 11.sp,
+                fontSize = if (car) 12.sp else 11.sp,
                 color = c.sub,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 2.dp),
             )
         }
-        Text(mmss(track.duration * 1000L), fontSize = 11.sp, color = c.sub)
+        Text(mmss(track.duration * 1000L), fontSize = if (car) 12.sp else 11.sp, color = c.sub)
     }
     if (menu) SongActionSheet(track, controller, onClose = { menu = false })
 }
@@ -3392,6 +3406,7 @@ fun CarPlayerScreen(
                             controller?.seekTo(target)
                             dragging = false
                         },
+                        large = true,
                     )
                     Row(Modifier.fillMaxWidth().padding(top = 2.dp)) {
                         Text(mmss(if (dragging) (dragValue * dur).toLong() else Now.position), fontSize = 12.sp, color = dim)
@@ -3477,7 +3492,14 @@ fun CarPlayerScreen(
                         val dist = if (idx >= 0) kotlin.math.abs(i - idx) else 10
                         Text(
                             lines[i].text,
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    val t = lines[i].timeMs
+                                    Now.markSeek(t)
+                                    controller?.seekTo(t)
+                                }
+                                .padding(vertical = 8.dp),
                             fontSize = if (on) 32.sp else 20.sp,
                             fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
                             lineHeight = if (on) 44.sp else 28.sp,
@@ -4567,11 +4589,13 @@ fun ThinSeekBar(
     color: Color,
     onScrub: (Float) -> Unit,
     onCommit: () -> Unit,
+    large: Boolean = false,
 ) {
+    val bar = if (large) 4.dp else 2.5.dp
     Box(
         Modifier
             .fillMaxWidth()
-            .height(18.dp)
+            .height(if (large) 44.dp else 18.dp)
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -4589,14 +4613,14 @@ fun ThinSeekBar(
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(2.5.dp)
+                .height(bar)
                 .clip(CircleShape)
                 .background(Color(0x2EFFFFFF)),
         )
         Box(
             Modifier
                 .fillMaxWidth(frac.coerceIn(0f, 1f))
-                .height(2.5.dp)
+                .height(bar)
                 .clip(CircleShape)
                 .background(color),
         )
