@@ -88,6 +88,7 @@ class LyricWindowService : Service() {
     private var shownLine = ""
     private var marq: android.animation.ObjectAnimator? = null
     private var marqText = ""
+    private var touchOn = false
     private var downRawY = 0f
     private var downY = 0
 
@@ -116,6 +117,20 @@ class LyricWindowService : Service() {
     }
 
     private fun dp(v: Float): Int = (v * resources.displayMetrics.density).roundToInt()
+
+    /** 平时不给触摸（点穿到下面 App），只有“拖动调整”时才短暂可触摸。 */
+    private fun flagsForTouch(on: Boolean): Int =
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+            (if (on) 0 else WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+
+    private fun syncTouch(pr: WindowManager.LayoutParams) {
+        val want = AppSettings.ovDrag
+        if (want == touchOn) return
+        touchOn = want
+        pr.flags = flagsForTouch(want)
+        runCatching { wm.updateViewLayout(root, pr) }
+    }
 
     private fun bgColor(): Int =
         AColor.argb((AppSettings.ovAlpha * 2.55f).roundToInt().coerceIn(0, 255), 0, 0, 0)
@@ -150,11 +165,12 @@ class LyricWindowService : Service() {
 
         val sw = resources.displayMetrics.widthPixels
         val wpx = dp(AppSettings.ovW.toFloat()).coerceIn(dp(60f), sw - dp(8f))
+        touchOn = AppSettings.ovDrag
         val p = WindowManager.LayoutParams(
             wpx,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            flagsForTouch(touchOn),
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -179,7 +195,10 @@ class LyricWindowService : Service() {
 
                 MotionEvent.ACTION_UP -> {
                     AppSettings.ovY = pr?.y ?: AppSettings.ovY
+                    // 拖完就恢复“不挡触摸”，避免常驻拦截下面 App 的点击
+                    AppSettings.ovDrag = false
                     AppSettings.persist()
+                    if (pr != null) syncTouch(pr)
                 }
             }
             true
@@ -291,6 +310,7 @@ class LyricWindowService : Service() {
             return
         }
         root.visibility = View.VISIBLE
+        params?.let { syncTouch(it) }
 
         val key = "${AppSettings.ovSize}|${AppSettings.ovAlpha}|${AppSettings.ovW}|${AppSettings.ovX}|${AppSettings.ovColor}"
         if (key != styleKey) {

@@ -2618,6 +2618,16 @@ fun SettingsScreen(controller: MediaController?, onBack: () -> Unit, onLogin: ()
                         },
                     )
                     HorizontalDivider(Modifier.padding(vertical = 12.dp), color = c.divider)
+                    SwitchRow(
+                        title = "拖动调整位置",
+                        desc = "打开后悬浮窗才接触摸，可以上下拖；松手自动关掉，平时不挡任何点击",
+                        checked = AppSettings.ovDrag,
+                        onChange = { on ->
+                            AppSettings.ovDrag = on
+                            AppSettings.persist()
+                        },
+                    )
+                    HorizontalDivider(Modifier.padding(vertical = 12.dp), color = c.divider)
                     ChevronRow(
                         title = "悬浮权限",
                         desc = "系统里把「显示在其他应用的上层」关了时，点这里重新授权",

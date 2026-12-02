@@ -77,6 +77,7 @@ object AppSettings {
     var ovW by mutableIntStateOf(300)      // 宽度 dp
     var ovX by mutableIntStateOf(50)       // 左右位置 %
     var ovColor by mutableIntStateOf(-1)   // 歌词颜色，-1 = 纯白
+    var ovDrag by mutableStateOf(false)    // 临时可拖动，拖完自动关
     var ovY by mutableIntStateOf(-1)      // -1 表示用默认位置
 
     fun init(ctx: Context) {
