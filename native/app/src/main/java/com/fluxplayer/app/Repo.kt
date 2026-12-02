@@ -73,9 +73,15 @@ object Repo {
         try {
             if (albums.isEmpty()) load()
             // 关键：先把专辑分页全部拉完，否则只会拿到前 100 张专辑的歌
+            // 网络抖一下不能当成“拉完了”，否则曲库会永远停在两百首
+            var misses = 0
             while (!albumsDone) {
                 delay(60)
-                loadMoreAlbums()
+                if (loadMoreAlbums()) {
+                    misses = 0
+                } else if (++misses >= 4) {
+                    break
+                }
             }
             val list = albums.toList()
             songsTotal = list.size
@@ -87,9 +93,11 @@ object Repo {
                     batch.map { al ->
                         async(Dispatchers.IO) {
                             var got = runCatching { client.albumSongs(al.id) }.getOrDefault(emptyList())
-                            // 少给了就再要一次，Navidrome 偶尔会漏行
-                            if (al.count > 0 && got.size < al.count) {
-                                delay(250)
+                            // 少给了就再要，Navidrome 偶尔会漏行、偶发超时
+                            var tries = 0
+                            while (al.count > 0 && got.size < al.count && tries < 2) {
+                                tries++
+                                delay(if (tries == 1) 200L else 500L)
                                 val again = runCatching { client.albumSongs(al.id) }.getOrDefault(emptyList())
                                 if (again.size > got.size) got = again
                             }
@@ -105,7 +113,8 @@ object Repo {
                 cursor += batch.size
                 songsCursor = cursor
             }
-            songsDone = true
+            // 专辑没拉全就别标记读完，下次进来接着拉
+            songsDone = albumsDone
         } catch (c: CancellationException) {
             // 切走 tab 会取消协程，这里不能把“读完”钉死，回来还要接着拉
             throw c
@@ -154,20 +163,28 @@ object Repo {
         }
     }
 
-    /** 滚到底自动续页，一次 100 张专辑。 */
-    suspend fun loadMoreAlbums() {
-        val client = api ?: return
-        if (loadingMore || albumsDone || demo) return
+    /** 滚到底自动续页，一次 200 张专辑；失败返回 false，交给调用方重试。 */
+    suspend fun loadMoreAlbums(): Boolean {
+        val client = api ?: return false
+        if (loadingMore || albumsDone || demo) return false
         loadingMore = true
         try {
-            val more = client.albums(PAGE, albumOffset)
-            if (more.isNotEmpty()) {
-                albums.addAll(more)
-                albumOffset += more.size
+            var tries = 0
+            while (tries < 3) {
+                tries++
+                val more = runCatching { client.albums(PAGE, albumOffset) }.getOrNull()
+                if (more == null) {
+                    delay(500L * tries)
+                    continue
+                }
+                if (more.isNotEmpty()) {
+                    albums.addAll(more)
+                    albumOffset += more.size
+                }
+                if (more.size < PAGE) albumsDone = true
+                return true
             }
-            if (more.size < PAGE) albumsDone = true
-        } catch (e: Exception) {
-            albumsDone = true
+            return false
         } finally {
             loadingMore = false
         }
