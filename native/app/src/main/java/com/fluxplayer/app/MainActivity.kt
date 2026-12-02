@@ -33,6 +33,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -2233,15 +2234,14 @@ fun MiniPlayer(
                         fontWeight = FontWeight.Bold,
                         color = c.ink,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.basicMarquee(),
                     )
                     Text(
                         lyric.ifEmpty { Now.artist },
                         fontSize = 11.sp,
                         color = if (lyric.isNotEmpty()) lyricColor() else c.sub,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 1.dp),
+                        modifier = Modifier.basicMarquee().padding(top = 1.dp),
                     )
                 }
                 IconButton(
@@ -3830,13 +3830,12 @@ fun PlayerScreen(
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             Now.title.ifEmpty { " " },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).basicMarquee(),
                             fontSize = 21.sp,
                             fontWeight = FontWeight.Bold,
                             color = ink,
                             textAlign = TextAlign.Start,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     Text(
@@ -3938,13 +3937,12 @@ fun PlayerScreen(
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             Now.title.ifEmpty { " " },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).basicMarquee(),
                             fontSize = 21.sp,
                             fontWeight = FontWeight.Bold,
                             color = ink,
                             textAlign = TextAlign.Start,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     Text(

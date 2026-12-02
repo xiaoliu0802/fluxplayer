@@ -122,7 +122,10 @@ class LyricWindowService : Service() {
         setTextColor(AColor.WHITE)
         setShadowLayer(6f, 0f, 1f, AColor.BLACK)
         maxLines = 1
-        ellipsize = TextUtils.TruncateAt.END
+        // 长句显示不完就自己跑，别截尾
+        ellipsize = TextUtils.TruncateAt.MARQUEE
+        marqueeRepeatLimit = -1
+        isSelected = true
         gravity = Gravity.CENTER
         visibility = View.INVISIBLE
     }
