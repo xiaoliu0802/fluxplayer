@@ -86,6 +86,8 @@ class LyricWindowService : Service() {
     private var loadedId: String? = null
     private var styleKey = ""
     private var shownLine = ""
+    private var marq: android.animation.ObjectAnimator? = null
+    private var marqText = ""
     private var downRawY = 0f
     private var downY = 0
 
@@ -122,10 +124,8 @@ class LyricWindowService : Service() {
         setTextColor(AColor.WHITE)
         setShadowLayer(6f, 0f, 1f, AColor.BLACK)
         maxLines = 1
-        // 长句显示不完就自己跑，别截尾
-        ellipsize = TextUtils.TruncateAt.MARQUEE
-        marqueeRepeatLimit = -1
-        isSelected = true
+        // 长句显示不完就自己左右跑，不截尾
+        ellipsize = null
         gravity = Gravity.CENTER
         visibility = View.INVISIBLE
     }
@@ -195,10 +195,14 @@ class LyricWindowService : Service() {
     /** 一行歌词：旧句向上滚出去，新句从下面滚进来。 */
     private fun showLine(text: String, animate: Boolean) {
         if (text == shownLine) return
+        marq?.cancel()
+        marq = null
         val from = front
         val to = if (from === first) second else first
         val h = if (box.height > 0) box.height.toFloat() else dp(26f).toFloat()
         to.text = text
+        to.translationX = 0f
+        to.gravity = Gravity.CENTER
         to.visibility = View.VISIBLE
         front = to
         shownLine = text
@@ -206,6 +210,7 @@ class LyricWindowService : Service() {
             to.translationY = 0f
             to.alpha = 1f
             from.visibility = View.INVISIBLE
+            box.postDelayed({ if (front === to) runMarquee(to) }, 60L)
             return
         }
         to.translationY = h
@@ -218,6 +223,34 @@ class LyricWindowService : Service() {
                 from.alpha = 1f
             }
             .start()
+        box.postDelayed({ if (front === to) runMarquee(to) }, 320L)
+    }
+
+    /**
+     * TextView 的 MARQUEE 在悬浮窗里不生效（没有焦点），这里自己算宽度做左右平移。
+     * 只有文字真的超出宽度才动，短句原地居中。
+     */
+    private fun runMarquee(tv: TextView) {
+        marq?.cancel()
+        marq = null
+        tv.translationX = 0f
+        tv.gravity = Gravity.CENTER
+        val text = tv.text?.toString().orEmpty()
+        marqText = text
+        val avail = box.width - root.paddingLeft - root.paddingRight
+        if (avail <= 0 || text.isEmpty()) return
+        val textW = tv.paint.measureText(text)
+        if (textW <= avail - dp(4f)) return
+        tv.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        val shift = textW - avail + dp(10f)
+        val anim = android.animation.ObjectAnimator.ofFloat(tv, "translationX", 0f, -shift)
+        anim.duration = ((shift / 42f) * 1000f).toLong().coerceIn(1500L, 15000L)
+        anim.startDelay = 900L
+        anim.repeatMode = android.animation.ObjectAnimator.REVERSE
+        anim.repeatCount = android.animation.ObjectAnimator.INFINITE
+        anim.interpolator = android.view.animation.AccelerateDecelerateInterpolator()
+        anim.start()
+        marq = anim
     }
 
     private fun applyStyle() {
@@ -232,13 +265,21 @@ class LyricWindowService : Service() {
         pr.width = wpx
         pr.x = ((sw - wpx) * AppSettings.ovX / 100f).roundToInt()
         runCatching { wm.updateViewLayout(root, pr) }
+        // 字号/宽度变了重新算要不要跑
+        marqText = ""
+        box.postDelayed({ runMarquee(front) }, 120L)
     }
 
     private fun tick() {
         if (!running) return
         val visible = AppSettings.ovOn && !OverlayState.playerOpen && Now.title.isNotEmpty()
-        root.visibility = if (visible) View.VISIBLE else View.GONE
-        if (!visible) return
+        if (!visible) {
+            root.visibility = View.GONE
+            marq?.cancel()
+            marq = null
+            return
+        }
+        root.visibility = View.VISIBLE
 
         val key = "${AppSettings.ovSize}|${AppSettings.ovAlpha}|${AppSettings.ovW}|${AppSettings.ovX}|${AppSettings.ovColor}"
         if (key != styleKey) {
@@ -267,6 +308,9 @@ class LyricWindowService : Service() {
 
         val idx = lines.indexOfLast { it.timeMs <= Now.position + AppSettings.lyricOffsetMs }
         val cur = lines.getOrNull(idx)?.text?.takeIf { it.isNotBlank() }
-        showLine(cur ?: Now.title, animate = cur != null)
+        val target = cur ?: Now.title
+        showLine(target, animate = cur != null)
+        // 窗口刚从隐藏切回来时补一次
+        if (marq == null && marqText != target) runMarquee(front)
     }
 }
