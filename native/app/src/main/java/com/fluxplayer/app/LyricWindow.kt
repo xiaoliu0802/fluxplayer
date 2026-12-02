@@ -227,8 +227,9 @@ class LyricWindowService : Service() {
     }
 
     /**
-     * TextView 的 MARQUEE 在悬浮窗里不生效（没有焦点），这里自己算宽度做左右平移。
-     * 只有文字真的超出宽度才动，短句原地居中。
+     * 悬浮窗拿不到焦点，TextView 自带 MARQUEE 不生效，所以自己做：
+     * 1) 先按设定字号排，放不下就往小缩，最多缩到七成，缩到能放下就不动；
+     * 2) 缩到下限还放不下，才单向慢速滚一遍，到尾停一下再回开头重来（不倒着走）。
      */
     private fun runMarquee(tv: TextView) {
         marq?.cancel()
@@ -239,16 +240,26 @@ class LyricWindowService : Service() {
         marqText = text
         val avail = box.width - root.paddingLeft - root.paddingRight
         if (avail <= 0 || text.isEmpty()) return
-        val textW = tv.paint.measureText(text)
+
+        val base = AppSettings.ovSize.toFloat()
+        var size = base
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, size)
+        var textW = tv.paint.measureText(text)
+        while (textW > avail - dp(4f) && size > base * 0.7f) {
+            size -= 0.5f
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, size)
+            textW = tv.paint.measureText(text)
+        }
         if (textW <= avail - dp(4f)) return
+
         tv.gravity = Gravity.START or Gravity.CENTER_VERTICAL
         val shift = textW - avail + dp(10f)
-        val anim = android.animation.ObjectAnimator.ofFloat(tv, "translationX", 0f, -shift)
-        anim.duration = ((shift / 42f) * 1000f).toLong().coerceIn(1500L, 15000L)
-        anim.startDelay = 900L
-        anim.repeatMode = android.animation.ObjectAnimator.REVERSE
+        val anim = android.animation.ObjectAnimator.ofFloat(tv, "translationX", 0f, -shift.toFloat())
+        anim.duration = ((shift / 55f) * 1000f).toLong().coerceIn(2200L, 20000L)
+        anim.startDelay = 1300L
+        anim.repeatMode = android.animation.ObjectAnimator.RESTART
         anim.repeatCount = android.animation.ObjectAnimator.INFINITE
-        anim.interpolator = android.view.animation.AccelerateDecelerateInterpolator()
+        anim.interpolator = android.view.animation.LinearInterpolator()
         anim.start()
         marq = anim
     }
