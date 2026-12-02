@@ -184,6 +184,8 @@ class LyricWindowService : Service() {
 
         shownLine = Now.title
         first.text = Now.title
+        first.setTextColor(AppSettings.ovColor)
+        second.setTextColor(AppSettings.ovColor)
         first.visibility = View.VISIBLE
     }
 
@@ -218,6 +220,8 @@ class LyricWindowService : Service() {
     private fun applyStyle() {
         first.setTextSize(TypedValue.COMPLEX_UNIT_SP, AppSettings.ovSize.toFloat())
         second.setTextSize(TypedValue.COMPLEX_UNIT_SP, AppSettings.ovSize.toFloat())
+        first.setTextColor(AppSettings.ovColor)
+        second.setTextColor(AppSettings.ovColor)
         runCatching { (root.background as? GradientDrawable)?.setColor(bgColor()) }
         val pr = params ?: return
         val sw = resources.displayMetrics.widthPixels
@@ -233,7 +237,7 @@ class LyricWindowService : Service() {
         root.visibility = if (visible) View.VISIBLE else View.GONE
         if (!visible) return
 
-        val key = "${AppSettings.ovSize}|${AppSettings.ovAlpha}|${AppSettings.ovW}|${AppSettings.ovX}"
+        val key = "${AppSettings.ovSize}|${AppSettings.ovAlpha}|${AppSettings.ovW}|${AppSettings.ovX}|${AppSettings.ovColor}"
         if (key != styleKey) {
             styleKey = key
             applyStyle()

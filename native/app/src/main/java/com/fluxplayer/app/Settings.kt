@@ -76,6 +76,7 @@ object AppSettings {
     var ovAlpha by mutableIntStateOf(55)
     var ovW by mutableIntStateOf(300)      // 宽度 dp
     var ovX by mutableIntStateOf(50)       // 左右位置 %
+    var ovColor by mutableIntStateOf(-1)   // 歌词颜色，-1 = 纯白
     var ovY by mutableIntStateOf(-1)      // -1 表示用默认位置
 
     fun init(ctx: Context) {
@@ -129,6 +130,7 @@ object AppSettings {
         ovAlpha = p.getInt("ov.alpha", 55)
         ovW = p.getInt("ov.w", 300)
         ovX = p.getInt("ov.x", 50)
+        ovColor = p.getInt("ov.color", -1)
         ovY = p.getInt("ov.y", -1)
     }
 
@@ -181,6 +183,7 @@ object AppSettings {
             ?.putInt("ov.alpha", ovAlpha)
             ?.putInt("ov.w", ovW)
             ?.putInt("ov.x", ovX)
+            ?.putInt("ov.color", ovColor)
             ?.putInt("ov.y", ovY)
             ?.apply()
     }

@@ -2586,6 +2586,27 @@ fun SettingsScreen(controller: MediaController?, onBack: () -> Unit, onLogin: ()
                         },
                     )
                     HorizontalDivider(Modifier.padding(vertical = 12.dp), color = c.divider)
+                    ColorRow(
+                        title = "歌词颜色",
+                        selected = AppSettings.ovColor,
+                        swatches = listOf(
+                            0xFFFFFFFF.toInt(),
+                            0xFFFFE48A.toInt(),
+                            0xFFFFB05A.toInt(),
+                            0xFFFF9FB6.toInt(),
+                            0xFF9BD1FF.toInt(),
+                            0xFF7FE7DF.toInt(),
+                            0xFFA6EFA6.toInt(),
+                            0xFFC6A8FF.toInt(),
+                            0xFFCFCFCF.toInt(),
+                            0xFFFF8A8A.toInt(),
+                        ),
+                        onPick = {
+                            AppSettings.ovColor = it
+                            AppSettings.persist()
+                        },
+                    )
+                    HorizontalDivider(Modifier.padding(vertical = 12.dp), color = c.divider)
                     SliderRow(
                         title = "悬浮窗底色",
                         value = "${AppSettings.ovAlpha}%",
@@ -3118,6 +3139,38 @@ fun SwitchRow(title: String, desc: String, checked: Boolean, onChange: (Boolean)
             Text(desc, fontSize = 11.sp, color = c.sub, modifier = Modifier.padding(top = 3.dp))
         }
         Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+/** 一排色点，点一下就换颜色。 */
+@Composable
+fun ColorRow(title: String, selected: Int, swatches: List<Int>, onPick: (Int) -> Unit) {
+    val c = colors()
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Text(
+            title,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            color = c.ink,
+            modifier = Modifier.weight(1f),
+        )
+        Row {
+            swatches.forEach { v ->
+                Box(
+                    Modifier
+                        .padding(start = 6.dp)
+                        .size(17.dp)
+                        .clip(CircleShape)
+                        .background(Color(v))
+                        .border(
+                            if (v == selected) 2.dp else 0.5.dp,
+                            if (v == selected) c.accent else c.divider,
+                            CircleShape,
+                        )
+                        .clickable { onPick(v) },
+                )
+            }
+        }
     }
 }
 
