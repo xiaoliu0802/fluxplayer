@@ -317,6 +317,16 @@ fun AppRoot(controller: MediaController?) {
         if (idx >= 0) miniLines[idx].text else ""
     }
 
+    // 全屏播放页开着时，桌面悬浮歌词自动隐藏
+    LaunchedEffect(stack) {
+        OverlayState.playerOpen = stack.any { it is Screen.Player }
+        LyricWindow.sync(context)
+    }
+
+    LaunchedEffect(AppSettings.ovOn) {
+        LyricWindow.sync(context)
+    }
+
     LaunchedEffect(controller) {
         var tick = 0
         while (true) {
@@ -339,6 +349,7 @@ fun AppRoot(controller: MediaController?) {
             if (p.currentMediaItem?.mediaId != Now.mediaId) Now.sync(p)
             // 每 5 秒记一次播放现场，供“自动播放上次列表”恢复
             tick++
+            if (tick % 8 == 0) runCatching { LyricWindow.sync(context) }
             if (tick % 42 == 0 && p.mediaItemCount > 0 && Now.queue.isNotEmpty()) {
                 AppSettings.saveResumeQueue(Now.queue, p.currentMediaItemIndex, p.currentPosition)
             }
@@ -2522,6 +2533,55 @@ fun SettingsScreen(controller: MediaController?, onBack: () -> Unit, onLogin: ()
                 }
             }
 
+
+            item {
+                GroupTitle("悬浮窗歌词")
+                SettingCard {
+                    SwitchRow(
+                        title = "桌面悬浮歌词",
+                        desc = "离开 App 也显示当前这一句；进入播放页自动隐藏，上下拖动可调位置",
+                        checked = AppSettings.ovOn,
+                        onChange = { on ->
+                            if (on && !LyricWindow.allowed(context)) {
+                                LyricWindow.requestPermission(context)
+                                toast(context, "先允许「显示在其他应用的上层」，回来再打开开关")
+                            } else {
+                                AppSettings.ovOn = on
+                                AppSettings.persist()
+                                LyricWindow.sync(context)
+                            }
+                        },
+                    )
+                    HorizontalDivider(Modifier.padding(vertical = 12.dp), color = c.divider)
+                    SliderRow(
+                        title = "悬浮窗字号",
+                        value = "${AppSettings.ovSize}sp",
+                        valueFloat = AppSettings.ovSize.toFloat(),
+                        range = 12f..26f,
+                        onChange = {
+                            AppSettings.ovSize = it.roundToInt()
+                            AppSettings.persist()
+                        },
+                    )
+                    HorizontalDivider(Modifier.padding(vertical = 12.dp), color = c.divider)
+                    SliderRow(
+                        title = "悬浮窗底色",
+                        value = "${AppSettings.ovAlpha}%",
+                        valueFloat = AppSettings.ovAlpha.toFloat(),
+                        range = 0f..100f,
+                        onChange = {
+                            AppSettings.ovAlpha = it.roundToInt()
+                            AppSettings.persist()
+                        },
+                    )
+                    HorizontalDivider(Modifier.padding(vertical = 12.dp), color = c.divider)
+                    ChevronRow(
+                        title = "悬浮权限",
+                        desc = "系统里把「显示在其他应用的上层」关了时，点这里重新授权",
+                        onClick = { LyricWindow.requestPermission(context) },
+                    )
+                }
+            }
 
             item {
                 GroupTitle("歌词")

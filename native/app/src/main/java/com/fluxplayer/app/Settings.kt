@@ -70,6 +70,12 @@ object AppSettings {
     var eqOn by mutableStateOf(false)
     var eqGains by mutableStateOf("")
 
+    // 悬浮窗歌词（和播放页歌词设置完全分开）
+    var ovOn by mutableStateOf(false)
+    var ovSize by mutableIntStateOf(16)
+    var ovAlpha by mutableIntStateOf(55)
+    var ovY by mutableIntStateOf(-1)      // -1 表示用默认位置
+
     fun init(ctx: Context) {
         if (prefs != null) return
         val p = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -116,6 +122,10 @@ object AppSettings {
         mixWithOthers = p.getBoolean("pb.mix", false)
         eqOn = p.getBoolean("eq.on", false)
         eqGains = p.getString("eq.gains", "").orEmpty()
+        ovOn = p.getBoolean("ov.on", false)
+        ovSize = p.getInt("ov.size", 16)
+        ovAlpha = p.getInt("ov.alpha", 55)
+        ovY = p.getInt("ov.y", -1)
     }
 
     fun persist() {
@@ -162,6 +172,10 @@ object AppSettings {
             ?.putBoolean("pb.mix", mixWithOthers)
             ?.putBoolean("eq.on", eqOn)
             ?.putString("eq.gains", eqGains)
+            ?.putBoolean("ov.on", ovOn)
+            ?.putInt("ov.size", ovSize)
+            ?.putInt("ov.alpha", ovAlpha)
+            ?.putInt("ov.y", ovY)
             ?.apply()
     }
 
