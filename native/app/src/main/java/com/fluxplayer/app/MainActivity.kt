@@ -2539,7 +2539,7 @@ fun SettingsScreen(controller: MediaController?, onBack: () -> Unit, onLogin: ()
                 SettingCard {
                     SwitchRow(
                         title = "桌面悬浮歌词",
-                        desc = "离开 App 也显示当前这一句；进入播放页自动隐藏，上下拖动可调位置",
+                        desc = "只显示当前这一句，换句时旧句向上滚走；进入播放页自动隐藏，可上下拖动",
                         checked = AppSettings.ovOn,
                         onChange = { on ->
                             if (on && !LyricWindow.allowed(context)) {
@@ -2550,6 +2550,28 @@ fun SettingsScreen(controller: MediaController?, onBack: () -> Unit, onLogin: ()
                                 AppSettings.persist()
                                 LyricWindow.sync(context)
                             }
+                        },
+                    )
+                    HorizontalDivider(Modifier.padding(vertical = 12.dp), color = c.divider)
+                    SliderRow(
+                        title = "左右位置",
+                        value = "${AppSettings.ovX}%",
+                        valueFloat = AppSettings.ovX.toFloat(),
+                        range = 0f..100f,
+                        onChange = {
+                            AppSettings.ovX = it.roundToInt()
+                            AppSettings.persist()
+                        },
+                    )
+                    HorizontalDivider(Modifier.padding(vertical = 12.dp), color = c.divider)
+                    SliderRow(
+                        title = "宽度",
+                        value = "${AppSettings.ovW}dp",
+                        valueFloat = AppSettings.ovW.toFloat(),
+                        range = 120f..420f,
+                        onChange = {
+                            AppSettings.ovW = it.roundToInt()
+                            AppSettings.persist()
                         },
                     )
                     HorizontalDivider(Modifier.padding(vertical = 12.dp), color = c.divider)

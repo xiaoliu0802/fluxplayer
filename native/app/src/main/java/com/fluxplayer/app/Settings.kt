@@ -74,6 +74,8 @@ object AppSettings {
     var ovOn by mutableStateOf(false)
     var ovSize by mutableIntStateOf(16)
     var ovAlpha by mutableIntStateOf(55)
+    var ovW by mutableIntStateOf(300)      // 宽度 dp
+    var ovX by mutableIntStateOf(50)       // 左右位置 %
     var ovY by mutableIntStateOf(-1)      // -1 表示用默认位置
 
     fun init(ctx: Context) {
@@ -125,6 +127,8 @@ object AppSettings {
         ovOn = p.getBoolean("ov.on", false)
         ovSize = p.getInt("ov.size", 16)
         ovAlpha = p.getInt("ov.alpha", 55)
+        ovW = p.getInt("ov.w", 300)
+        ovX = p.getInt("ov.x", 50)
         ovY = p.getInt("ov.y", -1)
     }
 
@@ -175,6 +179,8 @@ object AppSettings {
             ?.putBoolean("ov.on", ovOn)
             ?.putInt("ov.size", ovSize)
             ?.putInt("ov.alpha", ovAlpha)
+            ?.putInt("ov.w", ovW)
+            ?.putInt("ov.x", ovX)
             ?.putInt("ov.y", ovY)
             ?.apply()
     }

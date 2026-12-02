@@ -15,6 +15,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.compose.runtime.getValue
@@ -62,8 +63,8 @@ object LyricWindow {
 }
 
 /**
- * 桌面悬浮歌词：一条两行的黑色半透明胶囊，当前句大字、下一句小字。
- * 拖动可以上下调位置，位置和字号/透明度都跟播放页歌词设置分开存。
+ * 桌面悬浮歌词：只有一行，换句时旧句向上滚走、新句从下面补上来。
+ * 宽度、左右位置、字号、底色都跟播放页歌词设置分开存，拖动可上下挪。
  */
 class LyricWindowService : Service() {
 
@@ -74,14 +75,17 @@ class LyricWindowService : Service() {
 
     private lateinit var wm: WindowManager
     private lateinit var root: LinearLayout
-    private lateinit var mainText: TextView
-    private lateinit var subText: TextView
+    private lateinit var box: FrameLayout
+    private lateinit var first: TextView
+    private lateinit var second: TextView
+    private lateinit var front: TextView
     private var params: WindowManager.LayoutParams? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private var lines: List<LyricLine> = emptyList()
     private var loadedId: String? = null
     private var styleKey = ""
+    private var shownLine = ""
     private var downRawY = 0f
     private var downY = 0
 
@@ -114,7 +118,23 @@ class LyricWindowService : Service() {
     private fun bgColor(): Int =
         AColor.argb((AppSettings.ovAlpha * 2.55f).roundToInt().coerceIn(0, 255), 0, 0, 0)
 
+    private fun makeLine(): TextView = TextView(this).apply {
+        setTextColor(AColor.WHITE)
+        setShadowLayer(6f, 0f, 1f, AColor.BLACK)
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+        gravity = Gravity.CENTER
+        visibility = View.INVISIBLE
+    }
+
     private fun build() {
+        box = FrameLayout(this).apply { clipChildren = true }
+        first = makeLine()
+        second = makeLine()
+        box.addView(first)
+        box.addView(second)
+        front = first
+
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16f), dp(9f), dp(16f), dp(9f))
@@ -122,33 +142,20 @@ class LyricWindowService : Service() {
                 cornerRadius = dp(16f).toFloat()
                 setColor(bgColor())
             }
+            addView(box)
         }
-        mainText = TextView(this).apply {
-            setTextColor(AColor.WHITE)
-            setShadowLayer(6f, 0f, 1f, AColor.BLACK)
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-        }
-        subText = TextView(this).apply {
-            setTextColor(AColor.argb(190, 255, 255, 255))
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            setPadding(0, dp(2f), 0, 0)
-        }
-        root.addView(mainText)
-        root.addView(subText)
-        mainText.text = Now.title
-        subText.text = Now.artist
 
+        val sw = resources.displayMetrics.widthPixels
+        val wpx = dp(AppSettings.ovW.toFloat()).coerceIn(dp(60f), sw - dp(8f))
         val p = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
+            wpx,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            gravity = Gravity.TOP
-            x = 0
+            gravity = Gravity.TOP or Gravity.START
+            x = ((sw - wpx) * AppSettings.ovX / 100f).roundToInt()
             y = if (AppSettings.ovY >= 0) AppSettings.ovY else dp(120f)
         }
         params = p
@@ -174,6 +181,50 @@ class LyricWindowService : Service() {
             }
             true
         }
+
+        shownLine = Now.title
+        first.text = Now.title
+        first.visibility = View.VISIBLE
+    }
+
+    /** 一行歌词：旧句向上滚出去，新句从下面滚进来。 */
+    private fun showLine(text: String, animate: Boolean) {
+        if (text == shownLine) return
+        val from = front
+        val to = if (from === first) second else first
+        val h = if (box.height > 0) box.height.toFloat() else dp(26f).toFloat()
+        to.text = text
+        to.visibility = View.VISIBLE
+        front = to
+        shownLine = text
+        if (!animate) {
+            to.translationY = 0f
+            to.alpha = 1f
+            from.visibility = View.INVISIBLE
+            return
+        }
+        to.translationY = h
+        to.alpha = 0f
+        to.animate().translationY(0f).alpha(1f).setDuration(260L).start()
+        from.animate().translationY(-h).alpha(0f).setDuration(260L)
+            .withEndAction {
+                from.visibility = View.INVISIBLE
+                from.translationY = 0f
+                from.alpha = 1f
+            }
+            .start()
+    }
+
+    private fun applyStyle() {
+        first.setTextSize(TypedValue.COMPLEX_UNIT_SP, AppSettings.ovSize.toFloat())
+        second.setTextSize(TypedValue.COMPLEX_UNIT_SP, AppSettings.ovSize.toFloat())
+        runCatching { (root.background as? GradientDrawable)?.setColor(bgColor()) }
+        val pr = params ?: return
+        val sw = resources.displayMetrics.widthPixels
+        val wpx = dp(AppSettings.ovW.toFloat()).coerceIn(dp(60f), sw - dp(8f))
+        pr.width = wpx
+        pr.x = ((sw - wpx) * AppSettings.ovX / 100f).roundToInt()
+        runCatching { wm.updateViewLayout(root, pr) }
     }
 
     private fun tick() {
@@ -182,20 +233,18 @@ class LyricWindowService : Service() {
         root.visibility = if (visible) View.VISIBLE else View.GONE
         if (!visible) return
 
-        val key = "${AppSettings.ovSize}|${AppSettings.ovAlpha}"
+        val key = "${AppSettings.ovSize}|${AppSettings.ovAlpha}|${AppSettings.ovW}|${AppSettings.ovX}"
         if (key != styleKey) {
             styleKey = key
-            mainText.setTextSize(TypedValue.COMPLEX_UNIT_SP, AppSettings.ovSize.toFloat())
-            subText.setTextSize(TypedValue.COMPLEX_UNIT_SP, AppSettings.ovSize * 0.8f)
-            runCatching { (root.background as? GradientDrawable)?.setColor(bgColor()) }
+            applyStyle()
         }
 
         val id = Now.mediaId
         if (id != loadedId) {
             loadedId = id
             lines = emptyList()
-            mainText.text = Now.title
-            subText.text = Now.artist
+            shownLine = ""
+            showLine(Now.title, animate = false)
             if (!id.isNullOrEmpty()) {
                 val artist = Now.artist
                 val title = Now.title
@@ -211,7 +260,6 @@ class LyricWindowService : Service() {
 
         val idx = lines.indexOfLast { it.timeMs <= Now.position + AppSettings.lyricOffsetMs }
         val cur = lines.getOrNull(idx)?.text?.takeIf { it.isNotBlank() }
-        mainText.text = cur ?: Now.title
-        subText.text = lines.getOrNull(idx + 1)?.text.orEmpty()
+        showLine(cur ?: Now.title, animate = cur != null)
     }
 }
