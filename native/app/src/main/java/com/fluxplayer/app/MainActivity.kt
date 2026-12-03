@@ -318,9 +318,29 @@ fun AppRoot(controller: MediaController?) {
         if (idx >= 0) miniLines[idx].text else ""
     }
 
-    // 全屏播放页开着时，桌面悬浮歌词自动隐藏
-    LaunchedEffect(stack) {
-        OverlayState.playerOpen = stack.any { it is Screen.Player }
+    // 前台可见才算“播放页开着”：从播放页直接退出到桌面时，悬浮歌词要重新出现
+    val act = context as? android.app.Activity
+    var appVisible by remember { mutableStateOf(true) }
+    DisposableEffect(act) {
+        val owner = act as? androidx.lifecycle.LifecycleOwner
+        if (owner == null) {
+            onDispose { }
+        } else {
+            val obs = androidx.lifecycle.LifecycleEventObserver { _, ev ->
+                when (ev) {
+                    androidx.lifecycle.Lifecycle.Event.ON_RESUME -> appVisible = true
+                    androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> appVisible = false
+                    else -> Unit
+                }
+            }
+            owner.lifecycle.addObserver(obs)
+            onDispose { owner.lifecycle.removeObserver(obs) }
+        }
+    }
+
+    // 全屏播放页开在前台时，桌面悬浮歌词自动隐藏
+    LaunchedEffect(stack, appVisible) {
+        OverlayState.playerOpen = appVisible && stack.any { it is Screen.Player }
         LyricWindow.sync(context)
     }
 
