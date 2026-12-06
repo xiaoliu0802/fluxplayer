@@ -135,6 +135,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -170,6 +171,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.TextStyle
@@ -177,6 +179,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -485,7 +488,7 @@ fun AppRoot(controller: MediaController?) {
     Box(
         Modifier
             .fillMaxSize()
-            .background(if (playerOpen) c.playerBg else c.page)
+            .background(if (playerOpen && !carUi) c.playerBg else c.page)
             .then(
                 if (carUi) {
                     Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
@@ -587,11 +590,19 @@ fun AppRoot(controller: MediaController?) {
 
             Screen.Search -> Unit
 
-            Screen.Settings -> SettingsScreen(
-                controller = controller,
-                onBack = { stack = stack.dropLast(1) },
-                onLogin = { stack = stack + Screen.Login },
-            )
+            Screen.Settings -> {
+                // 车机屏大、视距远，设置页整体字号放大
+                val d = LocalDensity.current
+                CompositionLocalProvider(
+                    LocalDensity provides Density(d.density, d.fontScale * if (carUi) 1.35f else 1f),
+                ) {
+                    SettingsScreen(
+                        controller = controller,
+                        onBack = { stack = stack.dropLast(1) },
+                        onLogin = { stack = stack + Screen.Login },
+                    )
+                }
+            }
         }
         }
 
@@ -2196,6 +2207,7 @@ fun MiniPlayer(
     onQueue: () -> Unit,
 ) {
     val c = colors()
+    val big = UiMode.car
     val dur = Now.duration
     val frac = if (dur > 0) (Now.position.toFloat() / dur.toFloat()).coerceIn(0f, 1f) else 0f
     var dragX by remember { mutableFloatStateOf(0f) }
@@ -2228,7 +2240,7 @@ fun MiniPlayer(
                 trackColor = c.divider,
             )
             Row(
-                Modifier.fillMaxWidth().padding(start = 10.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
+                Modifier.fillMaxWidth().padding(start = 10.dp, end = 2.dp, top = if (big) 8.dp else 6.dp, bottom = if (big) 8.dp else 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(contentAlignment = Alignment.Center) {
@@ -2237,13 +2249,13 @@ fun MiniPlayer(
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .size(42.dp)
+                            .size(if (big) 56.dp else 42.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(c.placeholder),
                     )
                     if (Now.buffering) {
                         Box(
-                            Modifier.size(42.dp).clip(RoundedCornerShape(10.dp)).background(Color(0x66000000)),
+                            Modifier.size(if (big) 56.dp else 42.dp).clip(RoundedCornerShape(10.dp)).background(Color(0x66000000)),
                             contentAlignment = Alignment.Center,
                         ) { CircProgress(16.dp) }
                     }
@@ -2252,7 +2264,7 @@ fun MiniPlayer(
                 Column(Modifier.weight(1f)) {
                     Text(
                         Now.title,
-                        fontSize = 13.sp,
+                        fontSize = (if (big) 19 else 13).sp,
                         fontWeight = FontWeight.Bold,
                         color = c.ink,
                         maxLines = 1,
@@ -2260,7 +2272,7 @@ fun MiniPlayer(
                     )
                     Text(
                         lyric.ifEmpty { Now.artist },
-                        fontSize = 11.sp,
+                        fontSize = (if (big) 17 else 11).sp,
                         color = if (lyric.isNotEmpty()) lyricColor() else c.sub,
                         maxLines = 1,
                         modifier = Modifier.basicMarquee().padding(top = 1.dp),
@@ -3571,7 +3583,10 @@ fun CarPlayerScreen(
 
     val s = carScale()
 
-    Box(Modifier.fillMaxSize().background(Color(0xFF0B0E14))) {
+    // 车机顶上那条系统状态栏不跟播放页融成一片，单留一条页面色
+    Column(Modifier.fillMaxSize().background(c.page)) {
+        Spacer(Modifier.fillMaxWidth().height((52 * s).dp))
+        Box(Modifier.weight(1f).fillMaxWidth().background(Color(0xFF0B0E14))) {
         if (Now.artwork != null) {
             AsyncImage(
                 model = Now.artwork,
@@ -3606,10 +3621,14 @@ fun CarPlayerScreen(
                     }
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     CarDisc(Now.artwork, Now.playing, (152 * s).dp)
                     Spacer(Modifier.width((20 * s).dp))
-                    Column(Modifier.weight(1f)) {
+                    Column(Modifier.widthIn(max = (320 * s).dp)) {
                         Text(
                             Now.title.ifEmpty { "未在播放" },
                             fontSize = (26 * s).sp,
@@ -3655,10 +3674,10 @@ fun CarPlayerScreen(
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy((18 * s).dp),
+                    horizontalArrangement = Arrangement.spacedBy((12 * s).dp, Alignment.CenterHorizontally),
                 ) {
-                    IconButton(onClick = { controller?.seekToPreviousMediaItem() }, modifier = Modifier.size((64 * s).dp)) {
-                        Icon(Icons.Rounded.SkipPrevious, contentDescription = "上一首", tint = ink, modifier = Modifier.size((40 * s).dp))
+                    IconButton(onClick = { controller?.seekToPreviousMediaItem() }, modifier = Modifier.size((58 * s).dp)) {
+                        Icon(Icons.Rounded.SkipPrevious, contentDescription = "上一首", tint = ink, modifier = Modifier.size((38 * s).dp))
                     }
                     Surface(
                         onClick = { if (Now.playing) controller?.pause() else controller?.play() },
@@ -3679,11 +3698,11 @@ fun CarPlayerScreen(
                             }
                         }
                     }
-                    IconButton(onClick = { controller?.seekToNextMediaItem() }, modifier = Modifier.size((64 * s).dp)) {
-                        Icon(Icons.Rounded.SkipNext, contentDescription = "下一首", tint = ink, modifier = Modifier.size((40 * s).dp))
+                    IconButton(onClick = { controller?.seekToNextMediaItem() }, modifier = Modifier.size((58 * s).dp)) {
+                        Icon(Icons.Rounded.SkipNext, contentDescription = "下一首", tint = ink, modifier = Modifier.size((38 * s).dp))
                     }
-                    Spacer(Modifier.weight(1f))
-                    IconButton(onClick = { cyclePlayMode(controller) }, modifier = Modifier.size(56.dp)) {
+                    Spacer(Modifier.width((16 * s).dp))
+                    IconButton(onClick = { cyclePlayMode(controller) }, modifier = Modifier.size((52 * s).dp)) {
                         val modeIcon = when {
                             Now.shuffle -> Icons.Rounded.Shuffle
                             Now.repeatMode == Player.REPEAT_MODE_ONE -> Icons.Rounded.RepeatOne
@@ -3693,14 +3712,14 @@ fun CarPlayerScreen(
                             modeIcon,
                             contentDescription = "播放模式",
                             tint = if (Now.shuffle || Now.repeatMode != Player.REPEAT_MODE_OFF) c.accent else dim,
-                            modifier = Modifier.size(30.dp),
+                            modifier = Modifier.size((30 * s).dp),
                         )
                     }
-                    IconButton(onClick = onQueue, modifier = Modifier.size(56.dp)) {
-                        Icon(Icons.Rounded.QueueMusic, contentDescription = "播放列表", tint = dim, modifier = Modifier.size(30.dp))
+                    IconButton(onClick = onQueue, modifier = Modifier.size((56 * s).dp)) {
+                        Icon(Icons.Rounded.QueueMusic, contentDescription = "播放列表", tint = dim, modifier = Modifier.size((30 * s).dp))
                     }
-                    IconButton(onClick = { showLyricSettings = true }, modifier = Modifier.size(52.dp)) {
-                        Icon(Icons.Rounded.Tune, contentDescription = "歌词设置", tint = dim, modifier = Modifier.size(28.dp))
+                    IconButton(onClick = { showLyricSettings = true }, modifier = Modifier.size((52 * s).dp)) {
+                        Icon(Icons.Rounded.Tune, contentDescription = "歌词设置", tint = dim, modifier = Modifier.size((28 * s).dp))
                     }
                 }
             }
@@ -3741,12 +3760,14 @@ fun CarPlayerScreen(
                             fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
                             lineHeight = if (on) (44 * s).sp else (28 * s).sp,
                             color = if (on) lyricColor() else Color.White.copy(alpha = (0.58f - dist * 0.05f).coerceIn(0.12f, 0.58f)),
+                            textAlign = if (AppSettings.lyricCenter) TextAlign.Center else TextAlign.Start,
                             maxLines = 3,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
             }
+        }
         }
     }
 
