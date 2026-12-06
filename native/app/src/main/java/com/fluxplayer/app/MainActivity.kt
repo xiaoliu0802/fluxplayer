@@ -45,6 +45,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
@@ -170,6 +171,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -491,7 +493,7 @@ fun AppRoot(controller: MediaController?) {
             .fillMaxSize()
             .background(if (playerOpen && !carUi) c.playerBg else c.page)
             .then(
-                if (carUi) {
+                if (carUi && !playerOpen) {
                     Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
                 } else {
                     Modifier
@@ -501,8 +503,12 @@ fun AppRoot(controller: MediaController?) {
         Box(
             Modifier
                 .fillMaxSize()
-                // 车机左侧那排系统键是车厂浮层，不算 inset，只能自己让一条边出来
-                .padding(start = if (carUi) 52.dp else 0.dp, end = if (carUi) 8.dp else 0.dp)
+                // 车机左侧那排系统键是车厂浮层，不算 inset，只能自己让一条边出来；
+                // 播放页要整屏融合，背景自己铺满，只让内容避让
+                .padding(
+                    start = if (carUi && !playerOpen) 52.dp else 0.dp,
+                    end = if (carUi && !playerOpen) 8.dp else 0.dp,
+                )
                 .then(if (playerOpen || carUi) Modifier else Modifier.statusBarsPadding().navigationBarsPadding())
         ) {
             when (current) {
@@ -3583,11 +3589,13 @@ fun CarPlayerScreen(
     val dim = Color(0x8FFFFFFF)
 
     val s = carScale()
+    // 背景铺满整屏，内容自己让出状态栏与左侧系统键
+    val safe = WindowInsets.safeDrawing.asPaddingValues()
+    val padTop = maxOf(44.dp, safe.calculateTopPadding())
+    val padStart = maxOf(48.dp, safe.calculateStartPadding(LocalLayoutDirection.current))
 
-    // 车机顶上那条系统状态栏不跟播放页融成一片，单留一条页面色
-    Column(Modifier.fillMaxSize().background(c.page)) {
-        Spacer(Modifier.fillMaxWidth().height((52 * s).dp))
-        Box(Modifier.weight(1f).fillMaxWidth().background(Color(0xFF0B0E14))) {
+    // 整屏铺满，跟状态栏融为一体；内容自己往上/往左让出系统栏高度
+    Box(Modifier.fillMaxSize().background(Color(0xFF0B0E14))) {
         if (Now.artwork != null) {
             AsyncImage(
                 model = Now.artwork,
@@ -3612,7 +3620,12 @@ fun CarPlayerScreen(
         )
 
         Row(
-            Modifier.fillMaxSize().padding(start = (20 * s).dp, end = (24 * s).dp, top = (10 * s).dp, bottom = (24 * s).dp),
+            Modifier.fillMaxSize().padding(
+                start = (20 * s).dp + padStart,
+                end = (24 * s).dp,
+                top = (10 * s).dp + padTop,
+                bottom = (24 * s).dp,
+            ),
             horizontalArrangement = Arrangement.spacedBy((24 * s).dp),
         ) {
             Column(Modifier.weight(0.54f).fillMaxHeight(), verticalArrangement = Arrangement.SpaceBetween) {
@@ -3726,9 +3739,10 @@ fun CarPlayerScreen(
             }
 
             // 歌词：不要卡片底色，整列随播放滚动，当前行放大高亮，远处渐隐
+            Column(Modifier.weight(0.46f).fillMaxHeight()) {
             if (lines.isEmpty()) {
                 Box(
-                    Modifier.weight(0.46f).fillMaxHeight(),
+                    Modifier.weight(1f).fillMaxWidth(),
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     Text("暂无歌词", fontSize = 22.sp, color = Color(0x66FFFFFF))
@@ -3741,8 +3755,8 @@ fun CarPlayerScreen(
                 }
                 LazyColumn(
                     state = ls,
-                    modifier = Modifier.weight(0.46f).fillMaxHeight().padding(end = 6.dp),
-                    contentPadding = PaddingValues(vertical = 90.dp),
+                    modifier = Modifier.weight(1f).fillMaxWidth().padding(end = 6.dp),
+                    contentPadding = PaddingValues(top = 80.dp, bottom = 24.dp),
                 ) {
                     items(lines.size) { i ->
                         val on = i == idx
@@ -3768,7 +3782,9 @@ fun CarPlayerScreen(
                     }
                 }
             }
-        }
+                // 歌词来源徽标，点开就是歌词调整
+                LyricChipRow(c.accent, dim) { showLyricSettings = true }
+            }
         }
     }
 
