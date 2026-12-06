@@ -158,6 +158,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
@@ -179,6 +180,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -3788,24 +3792,12 @@ fun CarPlayerScreen(
                         val fw = if (on) FontWeight.Bold else FontWeight.Normal
                         val ta = if (AppSettings.lyricCenter) TextAlign.Center else TextAlign.Start
                         if (on && AppSettings.lyricKaraoke) {
-                            val tint = lyricColor()
-                            val stops = if (kf >= 0.999f) {
-                                arrayOf(0f to tint, 1f to tint)
-                            } else {
-                                arrayOf(
-                                    0f to tint,
-                                    kf to tint,
-                                    (kf + 0.004f) to Color(0xFFAEB6C6),
-                                    1f to Color(0xFFAEB6C6),
-                                )
-                            }
                             Text(
-                                lines[i].text,
+                                karaokeText(lines[i].text, kf, lyricColor(), Color(0x66FFFFFF)),
                                 modifier = base,
                                 maxLines = 3,
                                 overflow = TextOverflow.Ellipsis,
                                 style = TextStyle(
-                                    brush = Brush.horizontalGradient(colorStops = stops),
                                     fontSize = fs,
                                     fontWeight = fw,
                                     textAlign = ta,
@@ -4162,21 +4154,10 @@ fun PlayerScreen(
                                             bottom = 9.dp,
                                         )
                                     if (on && AppSettings.lyricKaraoke) {
-                                        val stops = if (karaokeFrac >= 0.999f) {
-                                            arrayOf(0f to lyricTint, 1f to lyricTint)
-                                        } else {
-                                            arrayOf(
-                                                0f to lyricTint,
-                                                karaokeFrac to lyricTint,
-                                                (karaokeFrac + 0.004f) to Color(0x66FFFFFF),
-                                                1f to Color(0x66FFFFFF),
-                                            )
-                                        }
                                         Text(
-                                            lyricLines[i].text,
+                                            karaokeText(lyricLines[i].text, karaokeFrac, lyricTint, Color(0x66FFFFFF)),
                                             modifier = base,
                                             style = TextStyle(
-                                                brush = Brush.horizontalGradient(colorStops = stops),
                                                 fontSize = fontSize,
                                                 fontWeight = weight,
                                                 textAlign = if (AppSettings.lyricCenter) TextAlign.Center else TextAlign.Start,
@@ -4600,6 +4581,33 @@ fun QuickLyricBar(
         DarkPill(if (AppSettings.lyricCenter) "居中" else "左对齐", active = AppSettings.lyricCenter) {
             AppSettings.lyricCenter = !AppSettings.lyricCenter
             AppSettings.persist()
+        }
+    }
+}
+
+/** 卡拉OK逐字：按当前行的演唱进度给每个字符上色，换行后第二行不会提前染色。 */
+fun karaokeText(text: String, progress: Float, sung: Color, unsung: Color): AnnotatedString {
+    val p = progress.coerceIn(0f, 1f)
+    if (text.isEmpty()) return AnnotatedString(text)
+    if (p >= 0.999f) {
+        return buildAnnotatedString {
+            append(text)
+            addStyle(SpanStyle(color = sung), 0, text.length)
+        }
+    }
+    val n = text.length
+    val lit = p * n
+    val full = lit.toInt()
+    val frac = lit - full
+    return buildAnnotatedString {
+        append(text)
+        for (i in 0 until n) {
+            val col = when {
+                i < full -> sung
+                i == full -> lerp(unsung, sung, frac)
+                else -> unsung
+            }
+            addStyle(SpanStyle(color = col), i, i + 1)
         }
     }
 }
