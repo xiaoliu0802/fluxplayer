@@ -74,6 +74,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -3761,9 +3762,7 @@ fun CarPlayerScreen(
             } else {
                 val ls = rememberLazyListState()
                 val cur = idx.coerceAtLeast(0)
-                LaunchedEffect(cur) {
-                    if (cur >= 2) ls.animateScrollToItem(cur - 2)
-                }
+                LyricFollow(ls, cur, lines.size, 0.40f)
                 LazyColumn(
                     state = ls,
                     modifier = Modifier.weight(1f).fillMaxWidth().padding(end = 6.dp),
@@ -3773,7 +3772,7 @@ fun CarPlayerScreen(
                         val on = i == idx
                         val dist = if (idx >= 0) kotlin.math.abs(i - idx) else 10
                         val lineStart = lines[i].timeMs
-                        val lineEnd = lines.getOrNull(i + 1)?.timeMs ?: (lineStart + 4_000L)
+                        val lineEnd = lineStart + karaokeSpan(lineStart, lines[i].text, lines.getOrNull(i + 1)?.timeMs)
                         // 卡拉OK逐字：当前行按行内进度做渐变扫色
                         val kf = if (on && AppSettings.lyricKaraoke && lineEnd > lineStart) {
                             ((Now.position + AppSettings.lyricOffsetMs - lineStart).toFloat() /
@@ -3807,9 +3806,15 @@ fun CarPlayerScreen(
                                 ),
                             )
                         } else {
+                            // 远景模糊：车机跟手机同一套开关
+                            val blurMod = if (AppSettings.lyricBlur && !on && Build.VERSION.SDK_INT >= 31) {
+                                Modifier.blur((dist.coerceIn(1, 4) * 1.6f * s).dp)
+                            } else {
+                                Modifier
+                            }
                             Text(
                                 lines[i].text,
-                                modifier = base,
+                                modifier = base.then(blurMod),
                                 fontSize = fs,
                                 fontWeight = fw,
                                 lineHeight = lh,
@@ -4079,9 +4084,7 @@ fun PlayerScreen(
                         } else {
                             val offset = AppSettings.lyricOffsetMs
                             val ls = rememberLazyListState()
-                            LaunchedEffect(active) {
-                                if (active >= 1) ls.animateScrollToItem(active - 1)
-                            }
+                            LyricFollow(ls, active, lyricLines.size, 0.42f)
                             // 歌词滚到顶部还继续下拉，就把播放页整体往下拖，松手收回
                             val pullClose = remember(ls) {
                                 object : NestedScrollConnection {
@@ -4137,7 +4140,11 @@ fun PlayerScreen(
                                         FontWeight(AppSettings.lyricWeight.coerceIn(200, 900))
                                     }
                                     val lineStart = lyricLines[i].timeMs
-                                    val lineEnd = lyricLines.getOrNull(i + 1)?.timeMs ?: (lineStart + 4_000L)
+                                    val lineEnd = lineStart + karaokeSpan(
+                                        lineStart,
+                                        lyricLines[i].text,
+                                        lyricLines.getOrNull(i + 1)?.timeMs,
+                                    )
                                     val karaokeFrac = if (on && AppSettings.lyricKaraoke && lineEnd > lineStart) {
                                         ((position + offset - lineStart).toFloat() / (lineEnd - lineStart).toFloat())
                                             .coerceIn(0f, 1f)
@@ -4585,6 +4592,35 @@ fun QuickLyricBar(
             AppSettings.persist()
         }
     }
+}
+
+/** 歌词跟随：把当前句放到视口 anchor 处（0.42 ≈ 偏上居中），而不是死钉在顶部第几行。 */
+@Composable
+fun LyricFollow(ls: LazyListState, active: Int, count: Int, anchor: Float = 0.42f) {
+    LaunchedEffect(active, count) {
+        if (active < 0 || active >= count) return@LaunchedEffect
+        var h = ls.layoutInfo.viewportSize.height
+        var guard = 0
+        while (h <= 0 && guard < 8) {
+            delay(60)
+            h = ls.layoutInfo.viewportSize.height
+            guard++
+        }
+        if (h > 0) {
+            ls.animateScrollToItem(active, (h * anchor).toInt())
+        } else {
+            ls.animateScrollToItem(active)
+        }
+    }
+}
+
+/** 一句的染色时长：正常句跟着下一句走，段落最后一句出现大空档时按字数收尾，不拖到下一段。 */
+fun karaokeSpan(lineStart: Long, text: String, nextStart: Long?): Long {
+    val chars = text.count { !it.isWhitespace() }.coerceAtLeast(1)
+    val est = (chars * 260L).coerceIn(1_000L, 6_000L)
+    if (nextStart == null || nextStart <= lineStart) return est
+    val gap = nextStart - lineStart
+    return if (gap * 4L <= est * 5L) gap else est
 }
 
 /** 卡拉OK逐字：按当前行的演唱进度给每个字符上色，换行后第二行不会提前染色。 */
