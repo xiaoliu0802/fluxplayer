@@ -45,6 +45,9 @@ object Repo {
     private var albumsDone = false
     private var loadingMore = false
 
+    /** 专辑分页是否已经拉到底（曲库索引命中后仍需要把专辑列表补全）。 */
+    val albumsComplete: Boolean get() = albumsDone
+
     /** 曲库索引落盘用的文件，由 App 启动时注入。 */
     private var cacheFile: File? = null
 
@@ -148,11 +151,20 @@ object Repo {
     /** 一次拉一批专辑里的歌，边拉边显示，不阻塞首页其它 tab。 */
     suspend fun loadAllSongs() {
         val client = api ?: return
-        if (songsLoading || songsDone || demo) {
-            if (songsTotal == 0 && albums.isNotEmpty()) {
-                songsTotal = albums.size
-                songsExpected = albums.sumOf { it.count }
+        if (demo || songsLoading) return
+        if (songsDone) {
+            // 本地索引已经完整：歌曲不用再要，但专辑分页得拉全，否则重进 App 只有首屏 200 张
+            var misses = 0
+            while (!albumsDone) {
+                delay(60)
+                if (loadMoreAlbums()) {
+                    misses = 0
+                } else if (++misses >= 4) {
+                    break
+                }
             }
+            songsTotal = albums.size
+            if (songsExpected == 0) songsExpected = albums.sumOf { it.count }
             return
         }
         songsLoading = true

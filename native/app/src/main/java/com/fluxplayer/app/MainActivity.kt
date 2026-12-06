@@ -453,9 +453,9 @@ fun AppRoot(controller: MediaController?) {
         }
     }
 
-    // 曲库一就绪就在后台把全部歌曲拉完，不用等用户点“歌曲”tab
+    // 曲库一就绪就把专辑分页拉全、歌曲拉完；曲库命中本地索引时只补专辑分页
     LaunchedEffect(Repo.loaded, Repo.demo) {
-        if (Repo.loaded && Repo.api != null && !Repo.demo && !Repo.songsDone) {
+        if (Repo.loaded && Repo.api != null && !Repo.demo && (!Repo.songsDone || !Repo.albumsComplete)) {
             runCatching { Repo.loadAllSongs() }
         }
     }
