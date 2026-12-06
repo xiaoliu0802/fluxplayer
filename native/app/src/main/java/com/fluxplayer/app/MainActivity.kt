@@ -285,6 +285,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun restoreLibrary() {
+        Repo.attachCache(java.io.File(filesDir, "library.json"))
         if (AppSettings.demo) {
             Repo.fillDemo()
             return
@@ -292,6 +293,7 @@ class MainActivity : ComponentActivity() {
         if (AppSettings.server.isNotEmpty()) {
             Repo.api = Subsonic(AppSettings.server, AppSettings.user, AppSettings.pass)
         }
+        Repo.loadCache()
     }
 }
 

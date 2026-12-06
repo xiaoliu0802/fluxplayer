@@ -11,6 +11,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
 
 /** 全局曲库状态（内存缓存，不做离线存储）。 */
 object Repo {
@@ -42,6 +45,82 @@ object Repo {
     private var albumsDone = false
     private var loadingMore = false
 
+    /** 曲库索引落盘用的文件，由 App 启动时注入。 */
+    private var cacheFile: File? = null
+
+    fun attachCache(f: File) {
+        cacheFile = f
+    }
+
+    /** 读本地曲库索引：第二次起进 App 直接就有完整列表，不用再扫一遍服务器。 */
+    fun loadCache() {
+        val f = cacheFile ?: return
+        if (!f.isFile) return
+        runCatching {
+            val body = f.readText()
+            if (body.isBlank()) return
+            val root = runCatching { JSONObject(body) }.getOrNull()
+            val arr = root?.optJSONArray("songs") ?: runCatching { JSONArray(body) }.getOrNull() ?: return
+            if (arr.length() == 0) return
+            val done = root?.optBoolean("done", false) ?: false
+            val out = ArrayList<Track>(arr.length())
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val id = o.optString("id")
+                if (id.isEmpty()) continue
+                out.add(
+                    Track(
+                        id = id,
+                        title = o.optString("t"),
+                        artist = o.optString("ar"),
+                        album = o.optString("al"),
+                        duration = o.optInt("du"),
+                        coverId = o.optString("c").ifEmpty { null },
+                        albumId = o.optString("ai").ifEmpty { null },
+                        suffix = o.optString("sf"),
+                    )
+                )
+            }
+            if (out.isEmpty()) return
+            songs.clear()
+            songs.addAll(out)
+            songsDone = done
+            songsLoading = false
+            songsFailed = 0
+        }
+    }
+
+    /** 把已读到的曲库索引写盘，下次启动直接拿来用。 */
+    fun saveCache() {
+        val f = cacheFile ?: return
+        if (songs.isEmpty()) return
+        runCatching {
+            val arr = JSONArray()
+            songs.forEach { s ->
+                arr.put(
+                    JSONObject().apply {
+                        put("id", s.id)
+                        put("t", s.title)
+                        put("ar", s.artist)
+                        put("al", s.album)
+                        put("du", s.duration)
+                        put("c", s.coverId ?: "")
+                        put("ai", s.albumId ?: "")
+                        put("sf", s.suffix)
+                    }
+                )
+            }
+            val root = JSONObject().apply {
+                put("done", songsDone)
+                put("songs", arr)
+            }
+            val tmp = File(f.parentFile, f.name + ".tmp")
+            tmp.writeText(root.toString())
+            if (f.exists()) f.delete()
+            tmp.renameTo(f)
+        }
+    }
+
     fun reset() {
         albums.clear()
         playlists.clear()
@@ -63,12 +142,19 @@ object Repo {
         loadingMore = false
         loaded = false
         loading = false
+        runCatching { cacheFile?.delete() }
     }
 
     /** 一次拉一批专辑里的歌，边拉边显示，不阻塞首页其它 tab。 */
     suspend fun loadAllSongs() {
         val client = api ?: return
-        if (songsLoading || songsDone || demo) return
+        if (songsLoading || songsDone || demo) {
+            if (songsTotal == 0 && albums.isNotEmpty()) {
+                songsTotal = albums.size
+                songsExpected = albums.sumOf { it.count }
+            }
+            return
+        }
         songsLoading = true
         try {
             if (albums.isEmpty()) load()
@@ -86,6 +172,8 @@ object Repo {
             val list = albums.toList()
             songsTotal = list.size
             songsExpected = list.sumOf { it.count }
+            // 本地索引里已有的先留着，重扫只补缺的，避免重复行
+            val seen = songs.mapTo(HashSet()) { it.id }
             var cursor = songsCursor
             while (cursor < list.size) {
                 val batch = list.subList(cursor, minOf(cursor + BATCH, list.size))
@@ -105,16 +193,18 @@ object Repo {
                         }
                     }.awaitAll()
                 }
-                fetched.forEach { songs.addAll(it) }
+                fetched.forEach { got -> got.forEach { if (seen.add(it.id)) songs.add(it) } }
                 for (i in batch.indices) {
                     val expect = batch[i].count
                     if (expect > 0 && fetched[i].size < expect) songsFailed++
                 }
                 cursor += batch.size
                 songsCursor = cursor
+                saveCache()
             }
             // 专辑没拉全就别标记读完，下次进来接着拉
             songsDone = albumsDone
+            saveCache()
         } catch (c: CancellationException) {
             // 切走 tab 会取消协程，这里不能把“读完”钉死，回来还要接着拉
             throw c
@@ -149,6 +239,7 @@ object Repo {
             albums.addAll(a)
             albumOffset = a.size
             albumsDone = a.size < PAGE
+            songsTotal = albums.size
             playlists.clear()
             playlists.addAll(p)
             starred.clear()
@@ -180,6 +271,7 @@ object Repo {
                 if (more.isNotEmpty()) {
                     albums.addAll(more)
                     albumOffset += more.size
+                    songsTotal = albums.size
                 }
                 if (more.size < PAGE) albumsDone = true
                 return true
@@ -191,7 +283,7 @@ object Repo {
     }
 
     private const val PAGE = 200
-    private const val BATCH = 12
+    private const val BATCH = 20
 
     fun cachedSongs(playlist: Boolean, id: String): List<Track>? = songCache[key(playlist, id)]
 
@@ -360,3 +452,4 @@ object Repo {
         }
     }
 }
+
