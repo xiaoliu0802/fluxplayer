@@ -4594,7 +4594,7 @@ fun QuickLyricBar(
     }
 }
 
-/** 歌词跟随：把当前句放到视口 anchor 处（0.42 ≈ 偏上居中），而不是死钉在顶部第几行。 */
+/** 歌词跟随：把当前句推到视口 anchor 处（0.42 ≈ 偏上居中），而不是死钉在顶部第几行。 */
 @Composable
 fun LyricFollow(ls: LazyListState, active: Int, count: Int, anchor: Float = 0.42f) {
     LaunchedEffect(active, count) {
@@ -4607,7 +4607,8 @@ fun LyricFollow(ls: LazyListState, active: Int, count: Int, anchor: Float = 0.42
             guard++
         }
         if (h > 0) {
-            ls.animateScrollToItem(active, (h * anchor).toInt())
+            // 负偏移 = 当前句顶部留在 anchor 位置，正偏移会把它顶出屏幕
+            ls.animateScrollToItem(active, -(h * anchor).toInt())
         } else {
             ls.animateScrollToItem(active)
         }
