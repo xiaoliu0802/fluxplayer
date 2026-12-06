@@ -497,6 +497,8 @@ fun AppRoot(controller: MediaController?) {
         Box(
             Modifier
                 .fillMaxSize()
+                // 车机左侧那排系统键是车厂浮层，不算 inset，只能自己让一条边出来
+                .padding(start = if (carUi) 52.dp else 0.dp, end = if (carUi) 8.dp else 0.dp)
                 .then(if (playerOpen || carUi) Modifier else Modifier.statusBarsPadding().navigationBarsPadding())
         ) {
             when (current) {
@@ -2599,7 +2601,7 @@ fun SettingsScreen(controller: MediaController?, onBack: () -> Unit, onLogin: ()
                         title = "悬浮窗字号",
                         value = "${AppSettings.ovSize}sp",
                         valueFloat = AppSettings.ovSize.toFloat(),
-                        range = 12f..26f,
+                        range = 12f..44f,
                         onChange = {
                             AppSettings.ovSize = it.roundToInt()
                             AppSettings.persist()
@@ -3594,7 +3596,7 @@ fun CarPlayerScreen(
         )
 
         Row(
-            Modifier.fillMaxSize().padding(horizontal = (24 * s).dp, vertical = (14 * s).dp),
+            Modifier.fillMaxSize().padding(start = (20 * s).dp, end = (24 * s).dp, top = (10 * s).dp, bottom = (24 * s).dp),
             horizontalArrangement = Arrangement.spacedBy((24 * s).dp),
         ) {
             Column(Modifier.weight(0.54f).fillMaxHeight(), verticalArrangement = Arrangement.SpaceBetween) {
