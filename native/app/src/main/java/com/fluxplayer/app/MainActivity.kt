@@ -3664,6 +3664,10 @@ fun CarPlayerScreen(
                 }
 
                 Column {
+                    if (AppSettings.showSpectrum) {
+                        SpectrumBars(active = Now.playing, color = c.accent, height = (20 * s).dp)
+                        Spacer(Modifier.height((6 * s).dp))
+                    }
                     ThinSeekBar(
                         frac = frac,
                         color = c.accent,
@@ -3762,24 +3766,65 @@ fun CarPlayerScreen(
                     items(lines.size) { i ->
                         val on = i == idx
                         val dist = if (idx >= 0) kotlin.math.abs(i - idx) else 10
-                        Text(
-                            lines[i].text,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    val t = lines[i].timeMs
-                                    Now.markSeek(t)
-                                    controller?.seekTo(t)
-                                }
-                                .padding(vertical = (8 * s).dp),
-                            fontSize = if (on) (32 * s).sp else (20 * s).sp,
-                            fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
-                            lineHeight = if (on) (44 * s).sp else (28 * s).sp,
-                            color = if (on) lyricColor() else Color.White.copy(alpha = (0.58f - dist * 0.05f).coerceIn(0.12f, 0.58f)),
-                            textAlign = if (AppSettings.lyricCenter) TextAlign.Center else TextAlign.Start,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        val lineStart = lines[i].timeMs
+                        val lineEnd = lines.getOrNull(i + 1)?.timeMs ?: (lineStart + 4_000L)
+                        // 卡拉OK逐字：当前行按行内进度做渐变扫色
+                        val kf = if (on && AppSettings.lyricKaraoke && lineEnd > lineStart) {
+                            ((Now.position + AppSettings.lyricOffsetMs - lineStart).toFloat() /
+                                (lineEnd - lineStart).toFloat()).coerceIn(0f, 1f)
+                        } else {
+                            1f
+                        }
+                        val base = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                val t = lines[i].timeMs
+                                Now.markSeek(t)
+                                controller?.seekTo(t)
+                            }
+                            .padding(vertical = (8 * s).dp)
+                        val fs = if (on) (32 * s).sp else (20 * s).sp
+                        val lh = if (on) (44 * s).sp else (28 * s).sp
+                        val fw = if (on) FontWeight.Bold else FontWeight.Normal
+                        val ta = if (AppSettings.lyricCenter) TextAlign.Center else TextAlign.Start
+                        if (on && AppSettings.lyricKaraoke) {
+                            val tint = lyricColor()
+                            val stops = if (kf >= 0.999f) {
+                                arrayOf(0f to tint, 1f to tint)
+                            } else {
+                                arrayOf(
+                                    0f to tint,
+                                    kf to tint,
+                                    (kf + 0.004f) to Color(0xFFAEB6C6),
+                                    1f to Color(0xFFAEB6C6),
+                                )
+                            }
+                            Text(
+                                lines[i].text,
+                                modifier = base,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                                style = TextStyle(
+                                    brush = Brush.horizontalGradient(colorStops = stops),
+                                    fontSize = fs,
+                                    fontWeight = fw,
+                                    textAlign = ta,
+                                    lineHeight = lh,
+                                ),
+                            )
+                        } else {
+                            Text(
+                                lines[i].text,
+                                modifier = base,
+                                fontSize = fs,
+                                fontWeight = fw,
+                                lineHeight = lh,
+                                color = if (on) lyricColor() else Color.White.copy(alpha = (0.58f - dist * 0.05f).coerceIn(0.12f, 0.58f)),
+                                textAlign = ta,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
@@ -4560,7 +4605,7 @@ fun QuickLyricBar(
 }
 
 @Composable
-fun SpectrumBars(active: Boolean, color: Color) {
+fun SpectrumBars(active: Boolean, color: Color, height: Dp = 22.dp) {
     val inf = rememberInfiniteTransition(label = "spec")
     val t1 by inf.animateFloat(
         0f, 1f,
@@ -4572,7 +4617,7 @@ fun SpectrumBars(active: Boolean, color: Color) {
         infiniteRepeatable(tween(1000, easing = LinearEasing)),
         label = "t2",
     )
-    Canvas(Modifier.fillMaxWidth().height(22.dp)) {
+    Canvas(Modifier.fillMaxWidth().height(height)) {
         val n = 38
         val gap = 3.dp.toPx()
         val w = ((size.width - gap * (n - 1)) / n).coerceAtLeast(2f)
