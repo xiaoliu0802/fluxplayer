@@ -191,6 +191,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -3762,7 +3763,7 @@ fun CarPlayerScreen(
             } else {
                 val ls = rememberLazyListState()
                 val cur = idx.coerceAtLeast(0)
-                LyricFollow(ls, cur, lines.size, 0.40f)
+                LyricFollow(ls, cur, lines.size, 0.40f, (44 * s).dp)
                 LazyColumn(
                     state = ls,
                     modifier = Modifier.weight(1f).fillMaxWidth().padding(end = 6.dp),
@@ -4084,7 +4085,10 @@ fun PlayerScreen(
                         } else {
                             val offset = AppSettings.lyricOffsetMs
                             val ls = rememberLazyListState()
-                            LyricFollow(ls, active, lyricLines.size, 0.42f)
+                            LyricFollow(
+                                ls, active, lyricLines.size, 0.42f,
+                                (AppSettings.lyricSize * AppSettings.lyricLineSpacing + 18f).dp,
+                            )
                             // 歌词滚到顶部还继续下拉，就把播放页整体往下拖，松手收回
                             val pullClose = remember(ls) {
                                 object : NestedScrollConnection {
@@ -4594,9 +4598,17 @@ fun QuickLyricBar(
     }
 }
 
-/** 歌词跟随：把当前句推到视口 anchor 处（0.42 ≈ 偏上居中），而不是死钉在顶部第几行。 */
+/** 歌词跟随：把当前句推到视口 anchor 处再往上抬 raiseLines 行，而不是死钉在顶部第几行。 */
 @Composable
-fun LyricFollow(ls: LazyListState, active: Int, count: Int, anchor: Float = 0.42f) {
+fun LyricFollow(
+    ls: LazyListState,
+    active: Int,
+    count: Int,
+    anchor: Float = 0.42f,
+    lineDp: Dp = 44.dp,
+    raiseLines: Int = 2,
+) {
+    val density = LocalDensity.current
     LaunchedEffect(active, count) {
         if (active < 0 || active >= count) return@LaunchedEffect
         var h = ls.layoutInfo.viewportSize.height
@@ -4607,8 +4619,9 @@ fun LyricFollow(ls: LazyListState, active: Int, count: Int, anchor: Float = 0.42
             guard++
         }
         if (h > 0) {
-            // 负偏移 = 当前句顶部留在 anchor 位置，正偏移会把它顶出屏幕
-            ls.animateScrollToItem(active, -(h * anchor).toInt())
+            // 负偏移 = 当前句顶部留在 anchor 位置；再往上抬 raiseLines 个行高，让它更靠上
+            val lift = with(density) { (lineDp * raiseLines).toPx() }
+            ls.animateScrollToItem(active, (-(h * anchor) + lift).toInt())
         } else {
             ls.animateScrollToItem(active)
         }
