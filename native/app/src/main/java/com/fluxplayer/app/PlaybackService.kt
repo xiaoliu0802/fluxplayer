@@ -63,8 +63,8 @@ class PlaybackService : MediaSessionService() {
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            // 我们自己改歌词元数据也会走这里（REPLACE），不能当成换歌去淡入淡出
-            if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPLACE) {
+            // 我们自己改歌词元数据也会走这里，靠 metadata 里的标记认出来，不能当成换歌去淡入淡出
+            if (mediaItem?.mediaMetadata?.extras?.getBoolean("flux.lyric") != true) {
                 fadingOut = false
                 val p = playerRef ?: return
                 if (AppSettings.fade) {
@@ -206,7 +206,10 @@ class PlaybackService : MediaSessionService() {
         val item = p.currentMediaItem ?: return
         if (baseMeta == null) baseMeta = item.mediaMetadata
         val base = baseMeta ?: return
-        val md = base.buildUpon().setTitle(text).build()
+        val extras = android.os.Bundle(base.extras ?: android.os.Bundle()).apply {
+            putBoolean("flux.lyric", true)
+        }
+        val md = base.buildUpon().setTitle(text).setExtras(extras).build()
         runCatching {
             p.replaceMediaItem(p.currentMediaItemIndex, item.buildUpon().setMediaMetadata(md).build())
         }
@@ -221,8 +224,12 @@ class PlaybackService : MediaSessionService() {
         val base = baseMeta ?: return
         val item = p.currentMediaItem ?: return
         if (item.mediaMetadata.title?.toString() == base.title?.toString()) return
+        val extras = android.os.Bundle(base.extras ?: android.os.Bundle()).apply {
+            putBoolean("flux.lyric", true)
+        }
+        val md = base.buildUpon().setExtras(extras).build()
         runCatching {
-            p.replaceMediaItem(p.currentMediaItemIndex, item.buildUpon().setMediaMetadata(base).build())
+            p.replaceMediaItem(p.currentMediaItemIndex, item.buildUpon().setMediaMetadata(md).build())
         }
     }
 
