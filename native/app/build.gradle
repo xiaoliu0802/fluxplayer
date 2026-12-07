@@ -17,11 +17,12 @@ android {
     compileSdk 34
 
     defaultConfig {
-        applicationId 'com.fluxplayer.app'
+        // 借爱趣听包名，长城车机多媒体白名单才认这个应用
+        applicationId 'com.tencent.wecarflow'
         minSdk 24
         targetSdk 34
-        versionCode 72
-        versionName '1.9.1'
+        versionCode 73
+        versionName '1.9.2'
     }
 
     signingConfigs {

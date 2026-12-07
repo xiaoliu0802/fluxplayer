@@ -9,6 +9,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
+    <!-- 包名借用爱趣听（com.tencent.wecarflow），车机多媒体白名单才认；类名必须写全，不能再用 . 前缀 -->
     <application
         android:label="FluxPlayer"
         android:icon="@mipmap/ic_launcher"
@@ -18,7 +19,7 @@
         android:hardwareAccelerated="true">
 
         <activity
-            android:name=".MainActivity"
+            android:name="com.fluxplayer.app.MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
             android:screenOrientation="portrait"
@@ -30,7 +31,7 @@
         </activity>
 
         <service
-            android:name=".PlaybackService"
+            android:name="com.fluxplayer.app.PlaybackService"
             android:exported="true"
             android:foregroundServiceType="mediaPlayback">
             <intent-filter>
@@ -45,7 +46,7 @@
             android:resource="@xml/automotive_app_desc" />
 
         <service
-            android:name=".LyricWindowService"
+            android:name="com.fluxplayer.app.LyricWindowService"
             android:exported="false" />
     </application>
 </manifest>
