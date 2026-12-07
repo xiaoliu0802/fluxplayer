@@ -20,8 +20,8 @@ android {
         applicationId 'com.fluxplayer.app'
         minSdk 24
         targetSdk 34
-        versionCode 71
-        versionName '1.9.0'
+        versionCode 72
+        versionName '1.9.1'
     }
 
     signingConfigs {
@@ -98,6 +98,7 @@ dependencies {
     // 封面加载
     implementation 'io.coil-kt:coil-compose:2.7.0'
 }
+
 
 
 

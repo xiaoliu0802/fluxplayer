@@ -1,5 +1,6 @@
 package com.fluxplayer.app
 
+import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -61,6 +62,19 @@ class PlaybackService : MediaSessionService() {
                 p.volume = 1f
                 fadingOut = false
             }
+            castState()
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            fadingOut = false
+            val p = playerRef ?: return
+            if (AppSettings.fade) {
+                p.volume = 0f
+                fadeTo(1f, 700)
+            } else {
+                p.volume = 1f
+            }
+            castState()
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -72,6 +86,7 @@ class PlaybackService : MediaSessionService() {
             val p = playerRef ?: return
             if (playbackState == Player.STATE_READY) Eq.attach(p.audioSessionId)
             if (AppSettings.balance) VolumeBalance.apply(p, true)
+            castState()
         }
     }
 
@@ -106,7 +121,15 @@ class PlaybackService : MediaSessionService() {
         playerRef = player
         player.addListener(fadeListener)
         player.skipSilenceEnabled = AppSettings.gapless
-        session = MediaSession.Builder(this, player).build()
+        val open = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        session = MediaSession.Builder(this, player)
+            .setSessionActivity(open)
+            .build()
 
         val filter = IntentFilter(ACTION_RELOAD)
         if (Build.VERSION.SDK_INT >= 33) {
@@ -117,6 +140,24 @@ class PlaybackService : MediaSessionService() {
 
         applySettings()
         startFadeWatch()
+    }
+
+    /** 车机多媒体面板：有些车机不读 MediaSession，只听老式 com.android.music.* 广播，这里一并播出去。 */
+    private fun castState() {
+        val p = playerRef ?: return
+        val md = p.currentMediaItem?.mediaMetadata ?: return
+        val dur = if (p.duration > 0) p.duration else -1L
+        val extras = android.os.Bundle().apply {
+            putString("track", md.title?.toString())
+            putString("artist", md.artist?.toString())
+            putString("album", md.albumTitle?.toString())
+            putLong("duration", dur)
+            putLong("position", p.currentPosition)
+            putBoolean("playing", p.isPlaying)
+        }
+        for (action in arrayOf("com.android.music.metachanged", "com.android.music.playstatechanged")) {
+            runCatching { sendBroadcast(Intent(action).putExtras(extras)) }
+        }
     }
 
     private fun applySettings() {
@@ -137,9 +178,17 @@ class PlaybackService : MediaSessionService() {
 
     private fun startFadeWatch() {
         scope.launch {
+            var tick = 0
             while (true) {
                 delay(250)
                 val p = playerRef ?: continue
+                // 每 1 秒补一次状态，车机进度条才走得动
+                if (p.isPlaying) {
+                    tick++
+                    if (tick % 4 == 0) castState()
+                } else {
+                    tick = 0
+                }
                 if (!AppSettings.fade || !p.isPlaying || fadingOut) continue
                 val dur = p.duration
                 if (dur <= 0 || dur == C.TIME_UNSET) continue
