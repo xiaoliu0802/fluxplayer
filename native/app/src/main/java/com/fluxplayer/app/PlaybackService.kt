@@ -9,6 +9,7 @@ import android.os.Build
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
@@ -36,6 +37,13 @@ class PlaybackService : MediaSessionService() {
     private var fadeJob: Job? = null
     private var fadingOut = false
 
+    // 车载歌词：媒体会话里那一格文字位（title）被当前歌词行占用，HUD 才读得到
+    private var lyricLines: List<LyricLine> = emptyList()
+    private var lyricFor: String? = null
+    private var lyricJob: Job? = null
+    private var baseMeta: MediaMetadata? = null
+    private var appliedLine: String? = null
+
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             applySettings()
@@ -55,13 +63,19 @@ class PlaybackService : MediaSessionService() {
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            fadingOut = false
-            val p = playerRef ?: return
-            if (AppSettings.fade) {
-                p.volume = 0f
-                fadeTo(1f, 700)
-            } else {
-                p.volume = 1f
+            // 我们自己改歌词元数据也会走这里（REPLACE），不能当成换歌去淡入淡出
+            if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPLACE) {
+                fadingOut = false
+                val p = playerRef ?: return
+                if (AppSettings.fade) {
+                    p.volume = 0f
+                    fadeTo(1f, 700)
+                } else {
+                    p.volume = 1f
+                }
+                baseMeta = mediaItem?.mediaMetadata
+                appliedLine = null
+                loadLyrics()
             }
             castState()
         }
@@ -73,7 +87,10 @@ class PlaybackService : MediaSessionService() {
             }
             // 音频会话到这时才有，音量平衡/均衡器在这里补挂
             val p = playerRef ?: return
-            if (playbackState == Player.STATE_READY) Eq.attach(p.audioSessionId)
+            if (playbackState == Player.STATE_READY) {
+                Eq.attach(p.audioSessionId)
+                if (AppSettings.carLyric && lyricLines.isEmpty()) loadLyrics()
+            }
             if (AppSettings.balance) VolumeBalance.apply(p, true)
             castState()
         }
@@ -149,6 +166,66 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    // ---- 车载歌词 ----
+
+    /** 换歌后把这一首的歌词取回（服务自己取，界面关掉也能继续推）。 */
+    private fun loadLyrics() {
+        val p = playerRef ?: return
+        val item = p.currentMediaItem ?: return
+        val id = item.mediaId
+        lyricJob?.cancel()
+        lyricLines = emptyList()
+        lyricFor = id
+        appliedLine = null
+        if (!AppSettings.carLyric) return
+        val artist = item.mediaMetadata.artist?.toString().orEmpty()
+        val title = item.mediaMetadata.title?.toString().orEmpty()
+        val dur = if (p.duration > 0) p.duration else 0L
+        lyricJob = scope.launch {
+            val lines = runCatching { LyricBook.load(Repo.api, id, artist, title, dur) }.getOrNull().orEmpty()
+            if (lyricFor == id) lyricLines = lines
+        }
+    }
+
+    /** 250ms 一拍，当前行变了就把文字位换掉。 */
+    private fun tickLyric(p: ExoPlayer) {
+        if (!AppSettings.carLyric) {
+            restoreMeta()
+            return
+        }
+        if (!p.isPlaying || lyricLines.isEmpty()) return
+        val pos = p.currentPosition + AppSettings.lyricOffsetMs
+        val idx = lyricLines.indexOfLast { it.timeMs <= pos }
+        if (idx < 0) return
+        val text = lyricLines[idx].text.trim()
+        if (text.isEmpty() || text == appliedLine) return
+        applyLine(text, p)
+    }
+
+    private fun applyLine(text: String, p: ExoPlayer) {
+        val item = p.currentMediaItem ?: return
+        if (baseMeta == null) baseMeta = item.mediaMetadata
+        val base = baseMeta ?: return
+        val md = base.buildUpon().setTitle(text).build()
+        runCatching {
+            p.replaceMediaItem(p.currentMediaItemIndex, item.buildUpon().setMediaMetadata(md).build())
+        }
+        appliedLine = text
+    }
+
+    /** 关掉开关或停播时把歌名放回去。 */
+    private fun restoreMeta() {
+        if (appliedLine == null) return
+        appliedLine = null
+        val p = playerRef ?: return
+        val base = baseMeta ?: return
+        val item = p.currentMediaItem ?: return
+        if (item.mediaMetadata.title?.toString() == base.title?.toString()) return
+        runCatching {
+            p.replaceMediaItem(p.currentMediaItemIndex, item.buildUpon().setMediaMetadata(base).build())
+        }
+    }
+
     private fun applySettings() {
         val p = playerRef ?: return
         p.skipSilenceEnabled = AppSettings.gapless
@@ -163,6 +240,11 @@ class PlaybackService : MediaSessionService() {
         VolumeBalance.apply(p, AppSettings.balance)
         Eq.apply()
         if (!AppSettings.fade) p.volume = 1f
+        if (AppSettings.carLyric) {
+            if (lyricLines.isEmpty()) loadLyrics()
+        } else {
+            restoreMeta()
+        }
     }
 
     private fun startFadeWatch() {
@@ -178,6 +260,7 @@ class PlaybackService : MediaSessionService() {
                 } else {
                     tick = 0
                 }
+                tickLyric(p)
                 if (!AppSettings.fade || !p.isPlaying || fadingOut) continue
                 val dur = p.duration
                 if (dur <= 0 || dur == C.TIME_UNSET) continue

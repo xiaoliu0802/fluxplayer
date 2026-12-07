@@ -2512,6 +2512,17 @@ fun SettingsScreen(controller: MediaController?, onBack: () -> Unit, onLogin: ()
                         },
                     )
                     HorizontalDivider(Modifier.padding(vertical = 12.dp), color = c.divider)
+                    SwitchRow(
+                        title = "车载歌词",
+                        desc = "把当前歌词行写进媒体会话的文字位，车机 HUD 才读得到；开启后车机那边显示的是歌词不是歌名",
+                        checked = AppSettings.carLyric,
+                        onChange = {
+                            AppSettings.carLyric = it
+                            AppSettings.persist()
+                            context.sendBroadcast(Intent(PlaybackService.ACTION_RELOAD).setPackage(context.packageName))
+                        },
+                    )
+                    HorizontalDivider(Modifier.padding(vertical = 12.dp), color = c.divider)
                     Text("主题色", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = c.ink)
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -67,6 +67,7 @@ object AppSettings {
     var balance by mutableStateOf(false)
     var pauseAfterTrack by mutableStateOf(false)
     var mixWithOthers by mutableStateOf(false)
+    var carLyric by mutableStateOf(false)     // 车载歌词：把当前歌词行写进媒体会话，HUD 才读得到
     var eqOn by mutableStateOf(false)
     var eqGains by mutableStateOf("")
 
@@ -124,6 +125,7 @@ object AppSettings {
         balance = p.getBoolean("pb.balance", false)
         pauseAfterTrack = p.getBoolean("pb.pauseafter", false)
         mixWithOthers = p.getBoolean("pb.mix", false)
+        carLyric = p.getBoolean("pb.carlyric", false)
         eqOn = p.getBoolean("eq.on", false)
         eqGains = p.getString("eq.gains", "").orEmpty()
         ovOn = p.getBoolean("ov.on", false)
@@ -177,6 +179,7 @@ object AppSettings {
             ?.putBoolean("pb.balance", balance)
             ?.putBoolean("pb.pauseafter", pauseAfterTrack)
             ?.putBoolean("pb.mix", mixWithOthers)
+            ?.putBoolean("pb.carlyric", carLyric)
             ?.putBoolean("eq.on", eqOn)
             ?.putString("eq.gains", eqGains)
             ?.putBoolean("ov.on", ovOn)
