@@ -43,17 +43,6 @@ class PlaybackService : MediaSessionService() {
     }
 
     private val fadeListener = object : Player.Listener {
-        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            fadingOut = false
-            val p = playerRef ?: return
-            if (AppSettings.fade) {
-                p.volume = 0f
-                fadeTo(1f, 700)
-            } else {
-                p.volume = 1f
-            }
-        }
-
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             val p = playerRef ?: return
             if (isPlaying) {
