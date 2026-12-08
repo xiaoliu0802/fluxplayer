@@ -25,7 +25,7 @@ data class SearchHit(
  * Subsonic / Navidrome 客户端。
  * 认证：用户名 + 口令摘要 + 一次性随机串，三个参数一起带在查询串里。
  */
-class Subsonic(server: String, private val user: String, pass: String) {
+class Subsonic(server: String, private val user: String, private val pass: String) {
 
     private val base: String = normalize(server)
     private val nonce = "sw" + System.currentTimeMillis().toString(16)
@@ -108,6 +108,79 @@ class Subsonic(server: String, private val user: String, pass: String) {
         val r = call("getAlbum", "id" to id)
         val arr = r.optJSONObject("album")?.optJSONArray("song") ?: JSONArray()
         (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let(::toTrack) }
+    }
+
+    /** Navidrome 原生接口是否还能用；一次失败就不再试，这次连接直接走按专辑的老路。 */
+    @Volatile
+    var nativeOk = true
+        private set
+
+    /** 原生接口要的是登录换来的 Bearer 令牌，不是 Subsonic 的 u/t/s；拿不到就退回老路。 */
+    private val nativeAuth: String? by lazy {
+        runCatching {
+            val conn = URL(base + "/auth/login").openConnection() as HttpURLConnection
+            conn.requestMethod = "POST"
+            conn.doOutput = true
+            conn.connectTimeout = 8000
+            conn.readTimeout = 8000
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.outputStream.use { it.write(JSONObject().put("username", user).put("password", pass).toString().toByteArray()) }
+            if (conn.responseCode >= 400) return@runCatching null
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            JSONObject(body).optString("token").ifEmpty { null }
+        }.getOrNull()
+    }
+
+    /**
+     * 批量取歌（Navidrome 原生 /api/song）。
+     * 一首一首按专辑要，600 张专辑就是 600 次请求；这个接口一次给 500 首，两次就能把曲库拿完。
+     * 服务器不认（不是 Navidrome、密码是 API key）返回 null，调用方退回按专辑取。
+     */
+    suspend fun nativeSongs(offset: Int, size: Int): List<Track>? = io {
+        if (!nativeOk) return@io null
+        val bearer = nativeAuth
+        if (bearer == null) {
+            nativeOk = false
+            return@io null
+        }
+        val url = base + "/api/song?_start=" + offset + "&_end=" + (offset + size) +
+            "&_sort=title&_order=ASC"
+        val body = try {
+            val conn = URL(url).openConnection() as HttpURLConnection
+            conn.connectTimeout = 9000
+            conn.readTimeout = 20000
+            conn.setRequestProperty("x-nd-authorization", "Bearer $bearer")
+            conn.setRequestProperty("x-nd-client-unique-id", "FluxPlayer")
+            val code = conn.responseCode
+            if (code >= 400) null else conn.inputStream.bufferedReader().use { it.readText() }
+        } catch (t: Throwable) {
+            null
+        }
+        if (body.isNullOrBlank()) {
+            nativeOk = false
+            return@io null
+        }
+        val arr = runCatching { JSONArray(body) }.getOrNull()
+        if (arr == null) {
+            nativeOk = false
+            return@io null
+        }
+        (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val id = o.optString("id")
+            if (id.isEmpty()) return@mapNotNull null
+            val albumId = o.optString("albumId").ifEmpty { null }
+            Track(
+                id = id,
+                title = o.optString("title", "未命名"),
+                artist = o.optString("artist"),
+                album = o.optString("album"),
+                duration = o.optDouble("duration", 0.0).toInt(),
+                coverId = o.optString("coverArtId").ifEmpty { albumId ?: "" }.ifEmpty { null },
+                albumId = albumId,
+                suffix = o.optString("suffix").ifEmpty { "" },
+            )
+        }
     }
 
     suspend fun playlistSongs(id: String): List<Track> = io {
@@ -349,35 +422,33 @@ class Subsonic(server: String, private val user: String, pass: String) {
     }
 
     private fun call(method: String, vararg kv: Pair<String, String?>): JSONObject {
+        // 不调 disconnect()：一旦断开，下次请求又要重新做 TLS 握手，
+        // 几百次请求就慢在这里。读完流后交给 HttpURLConnection 的连接池复用。
         val conn = URL(build(method, *kv)).openConnection() as HttpURLConnection
         conn.connectTimeout = 9000
         conn.readTimeout = 15000
-        conn.setRequestProperty("User-Agent", "FluxPlayer/1.6")
-        try {
-            val code = conn.responseCode
-            val stream = if (code >= 400) conn.errorStream else conn.inputStream
-            val body = stream?.bufferedReader()?.use { it.readText() } ?: ""
-            val root = runCatching { JSONObject(body) }.getOrElse {
-                throw IOException(
-                    when {
-                        code == 401 || code == 403 -> "服务器拒绝了认证（HTTP $code），检查用户名和密码"
-                        body.isBlank() -> "服务器没有返回数据（HTTP $code）"
-                        else -> "服务器返回的不是 Subsonic 数据（HTTP $code），可能被反向代理或网关拦住了"
-                    },
-                )
-            }
-            val r = root.optJSONObject("subsonic-response")
-                ?: throw IOException("这个地址看起来不是 Subsonic 服务")
-            if (r.optString("status") != "ok") {
-                val err = r.optJSONObject("error")
-                val msg = err?.optString("message")?.takeIf { it.isNotEmpty() } ?: "认证失败"
-                val codeText = if (err != null) " (${err.optInt("code")})" else ""
-                throw IOException(msg + codeText)
-            }
-            return r
-        } finally {
-            conn.disconnect()
+        conn.setRequestProperty("User-Agent", "FluxPlayer/2.0")
+        val code = conn.responseCode
+        val stream = if (code >= 400) conn.errorStream else conn.inputStream
+        val body = stream?.bufferedReader()?.use { it.readText() } ?: ""
+        val root = runCatching { JSONObject(body) }.getOrElse {
+            throw IOException(
+                when {
+                    code == 401 || code == 403 -> "服务器拒绝了认证（HTTP $code），检查用户名和密码"
+                    body.isBlank() -> "服务器没有返回数据（HTTP $code）"
+                    else -> "服务器返回的不是 Subsonic 数据（HTTP $code），可能被反向代理或网关拦住了"
+                },
+            )
         }
+        val r = root.optJSONObject("subsonic-response")
+            ?: throw IOException("这个地址看起来不是 Subsonic 服务")
+        if (r.optString("status") != "ok") {
+            val err = r.optJSONObject("error")
+            val msg = err?.optString("message")?.takeIf { it.isNotEmpty() } ?: "认证失败"
+            val codeText = if (err != null) " (${err.optInt("code")})" else ""
+            throw IOException(msg + codeText)
+        }
+        return r
     }
 
     private fun toAlbum(o: JSONObject): Album {

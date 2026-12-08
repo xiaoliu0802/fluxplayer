@@ -149,6 +149,30 @@ object Repo {
     }
 
     /** 一次拉一批专辑里的歌，边拉边显示，不阻塞首页其它 tab。 */
+    /** 批量接口拿全曲库：Navidrome 一次给几百首，两三次请求就完事；服务器不认则返回 false。 */
+    private suspend fun bulkLoad(client: Subsonic): Boolean {
+        val all = ArrayList<Track>()
+        var offset = 0
+        while (true) {
+            val batch = client.nativeSongs(offset, 500) ?: return false
+            if (batch.isEmpty()) break
+            all.addAll(batch)
+            offset += batch.size
+            if (batch.size < 500) break
+            if (all.size >= 30_000) break
+        }
+        if (all.isEmpty()) return false
+        songs.clear()
+        songs.addAll(all)
+        songsDone = true
+        songsFailed = 0
+        songsExpected = all.size
+        songsTotal = if (albums.isEmpty()) all.size else albums.size
+        songsCursor = 0
+        saveCache()
+        return true
+    }
+
     suspend fun loadAllSongs() {
         val client = api ?: return
         if (demo || songsLoading) return
@@ -170,8 +194,57 @@ object Repo {
         songsLoading = true
         try {
             if (albums.isEmpty()) load()
-            // 关键：先把专辑分页全部拉完，否则只会拿到前 100 张专辑的歌
-            // 网络抖一下不能当成“拉完了”，否则曲库会永远停在两百首
+            // 优先批量接口：一次几百首，界面马上就有完整列表
+            val bulkOk = bulkLoad(client)
+            if (!bulkOk) {
+                // 老路：先把专辑分页全部拉完，否则只会拿到前 100 张专辑的歌
+                // 网络抖一下不能当成“拉完了”，否则曲库会永远停在两百首
+                var misses = 0
+                while (!albumsDone) {
+                    delay(60)
+                    if (loadMoreAlbums()) {
+                        misses = 0
+                    } else if (++misses >= 4) {
+                        break
+                    }
+                }
+                val list = albums.toList()
+                songsTotal = list.size
+                songsExpected = list.sumOf { it.count }
+                // 本地索引里已有的先留着，重扫只补缺的，避免重复行
+                val seen = songs.mapTo(HashSet()) { it.id }
+                var cursor = songsCursor
+                while (cursor < list.size) {
+                    val batch = list.subList(cursor, minOf(cursor + BATCH, list.size))
+                    val fetched = coroutineScope {
+                        batch.map { al ->
+                            async(Dispatchers.IO) {
+                                var got = runCatching { client.albumSongs(al.id) }.getOrDefault(emptyList())
+                                // 少给了就再要，Navidrome 偶尔会漏行、偶发超时
+                                var tries = 0
+                                while (al.count > 0 && got.size < al.count && tries < 2) {
+                                    tries++
+                                    delay(if (tries == 1) 150L else 400L)
+                                    val again = runCatching { client.albumSongs(al.id) }.getOrDefault(emptyList())
+                                    if (again.size > got.size) got = again
+                                }
+                                got
+                            }
+                        }.awaitAll()
+                    }
+                    fetched.forEach { got -> got.forEach { if (seen.add(it.id)) songs.add(it) } }
+                    for (i in batch.indices) {
+                        val expect = batch[i].count
+                        if (expect > 0 && fetched[i].size < expect) songsFailed++
+                    }
+                    cursor += batch.size
+                    songsCursor = cursor
+                    saveCache()
+                }
+                // 专辑没拉全就别标记读完，下次进来接着拉
+                songsDone = albumsDone
+            }
+            // 歌有了，专辑列表在后台继续补全（专辑 tab 才完整）
             var misses = 0
             while (!albumsDone) {
                 delay(60)
@@ -181,41 +254,10 @@ object Repo {
                     break
                 }
             }
-            val list = albums.toList()
-            songsTotal = list.size
-            songsExpected = list.sumOf { it.count }
-            // 本地索引里已有的先留着，重扫只补缺的，避免重复行
-            val seen = songs.mapTo(HashSet()) { it.id }
-            var cursor = songsCursor
-            while (cursor < list.size) {
-                val batch = list.subList(cursor, minOf(cursor + BATCH, list.size))
-                val fetched = coroutineScope {
-                    batch.map { al ->
-                        async(Dispatchers.IO) {
-                            var got = runCatching { client.albumSongs(al.id) }.getOrDefault(emptyList())
-                            // 少给了就再要，Navidrome 偶尔会漏行、偶发超时
-                            var tries = 0
-                            while (al.count > 0 && got.size < al.count && tries < 2) {
-                                tries++
-                                delay(if (tries == 1) 200L else 500L)
-                                val again = runCatching { client.albumSongs(al.id) }.getOrDefault(emptyList())
-                                if (again.size > got.size) got = again
-                            }
-                            got
-                        }
-                    }.awaitAll()
-                }
-                fetched.forEach { got -> got.forEach { if (seen.add(it.id)) songs.add(it) } }
-                for (i in batch.indices) {
-                    val expect = batch[i].count
-                    if (expect > 0 && fetched[i].size < expect) songsFailed++
-                }
-                cursor += batch.size
-                songsCursor = cursor
-                saveCache()
-            }
-            // 专辑没拉全就别标记读完，下次进来接着拉
-            songsDone = albumsDone
+            songsTotal = albums.size
+            if (songsExpected == 0) songsExpected = albums.sumOf { it.count }
+            // 专辑补全了就说明“按专辑取歌”也走完了，标记读完，下次不用重扫
+            if (albumsDone && songs.isNotEmpty()) songsDone = true
             saveCache()
         } catch (c: CancellationException) {
             // 切走 tab 会取消协程，这里不能把“读完”钉死，回来还要接着拉
