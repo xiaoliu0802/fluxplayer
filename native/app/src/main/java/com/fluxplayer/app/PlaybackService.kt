@@ -111,6 +111,7 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         AppSettings.init(applicationContext)
+        ClusterBridge.attach(applicationContext)
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
                 20_000,   // 最短缓冲
@@ -279,6 +280,30 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    // ---- 仪表盘 ----
+
+    private var clusterSong: String? = null
+
+    /** 仪表盘那块多媒体卡：歌名/歌手/专辑（用原始元数据，别把歌词当成歌名）、播放状态、进度、封面。 */
+    private fun clusterTick(p: ExoPlayer) {
+        if (!AppSettings.clusterPush) return
+        val item = p.currentMediaItem ?: return
+        if (songKey != item.mediaId || baseMeta == null) ensureSong(p)
+        val base = baseMeta ?: return
+        if (item.mediaId != clusterSong) {
+            clusterSong = item.mediaId
+            ClusterBridge.pushTrack(
+                base.title?.toString().orEmpty(),
+                base.artist?.toString().orEmpty(),
+                base.albumTitle?.toString().orEmpty(),
+                base.artworkUri?.toString(),
+            )
+        }
+        ClusterBridge.pushStatus(if (p.isPlaying) 2 else 1)
+        val dur = if (p.duration > 0L && p.duration != C.TIME_UNSET) p.duration else 0L
+        ClusterBridge.pushTime(p.currentPosition, dur)
+    }
+
     private fun applySettings() {
         val p = playerRef ?: return
         p.skipSilenceEnabled = AppSettings.gapless
@@ -314,6 +339,7 @@ class PlaybackService : MediaSessionService() {
                     tick = 0
                 }
                 tickLyric(p)
+                clusterTick(p)
                 if (!AppSettings.fade || !p.isPlaying || fadingOut) continue
                 val dur = p.duration
                 if (dur <= 0 || dur == C.TIME_UNSET) continue

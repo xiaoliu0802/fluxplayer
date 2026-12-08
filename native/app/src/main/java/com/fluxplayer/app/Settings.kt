@@ -68,6 +68,7 @@ object AppSettings {
     var pauseAfterTrack by mutableStateOf(false)
     var mixWithOthers by mutableStateOf(false)
     var carLyric by mutableStateOf(false)     // 车载歌词：把当前歌词行写进媒体会话，HUD 才读得到
+    var clusterPush by mutableStateOf(true)   // 仪表盘卡片：把歌名/歌手/封面/进度推给车机仪表
     var bootAuto by mutableStateOf(false)     // 开机自启：车机开机后自动打开界面
     var eqOn by mutableStateOf(false)
     var eqGains by mutableStateOf("")
@@ -127,6 +128,7 @@ object AppSettings {
         pauseAfterTrack = p.getBoolean("pb.pauseafter", false)
         mixWithOthers = p.getBoolean("pb.mix", false)
         carLyric = p.getBoolean("pb.carlyric", false)
+        clusterPush = p.getBoolean("pb.cluster", true)
         bootAuto = p.getBoolean("ui.boot", false)
         eqOn = p.getBoolean("eq.on", false)
         eqGains = p.getString("eq.gains", "").orEmpty()
@@ -182,6 +184,7 @@ object AppSettings {
             ?.putBoolean("pb.pauseafter", pauseAfterTrack)
             ?.putBoolean("pb.mix", mixWithOthers)
             ?.putBoolean("pb.carlyric", carLyric)
+            ?.putBoolean("pb.cluster", clusterPush)
             ?.putBoolean("ui.boot", bootAuto)
             ?.putBoolean("eq.on", eqOn)
             ?.putString("eq.gains", eqGains)

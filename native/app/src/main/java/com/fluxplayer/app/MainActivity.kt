@@ -2524,6 +2524,16 @@ fun SettingsScreen(controller: MediaController?, onBack: () -> Unit, onLogin: ()
                     )
                     HorizontalDivider(Modifier.padding(vertical = 12.dp), color = c.divider)
                     SwitchRow(
+                        title = "仪表盘卡片",
+                        desc = "把歌名、歌手、封面、进度推给车机仪表盘那块多媒体卡；车机没有这套服务时此项无效果",
+                        checked = AppSettings.clusterPush,
+                        onChange = {
+                            AppSettings.clusterPush = it
+                            AppSettings.persist()
+                        },
+                    )
+                    HorizontalDivider(Modifier.padding(vertical = 12.dp), color = c.divider)
+                    SwitchRow(
                         title = "开机自启",
                         desc = "车机开机后自动打开 FluxPlayer",
                         checked = AppSettings.bootAuto,
