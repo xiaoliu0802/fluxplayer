@@ -14,7 +14,7 @@
 
     <!-- 包名借用爱趣听（com.tencent.wecarflow），车机多媒体白名单才认；类名必须写全，不能再用 . 前缀 -->
     <application
-        android:label="FluxPlayer"
+        android:label="爱趣听"
         android:icon="@mipmap/ic_launcher"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="true"
