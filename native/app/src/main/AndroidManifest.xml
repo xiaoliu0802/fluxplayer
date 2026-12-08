@@ -47,6 +47,11 @@
             android:name="com.tencent.wecarflow.MainActivity"
             android:targetActivity="com.fluxplayer.app.MainActivity"
             android:exported="true" />
+        <!-- 原厂爱趣听的入口页就是它，系统栏音源那条链路点的是这个组件 -->
+        <activity-alias
+            android:name="com.tencent.wecarflow.splash.SplashActivity"
+            android:targetActivity="com.fluxplayer.app.MainActivity"
+            android:exported="true" />
 
         <service
             android:name="com.fluxplayer.app.PlaybackService"
