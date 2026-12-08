@@ -2523,6 +2523,16 @@ fun SettingsScreen(controller: MediaController?, onBack: () -> Unit, onLogin: ()
                         },
                     )
                     HorizontalDivider(Modifier.padding(vertical = 12.dp), color = c.divider)
+                    SwitchRow(
+                        title = "开机自启",
+                        desc = "车机开机后自动打开 FluxPlayer",
+                        checked = AppSettings.bootAuto,
+                        onChange = {
+                            AppSettings.bootAuto = it
+                            AppSettings.persist()
+                        },
+                    )
+                    HorizontalDivider(Modifier.padding(vertical = 12.dp), color = c.divider)
                     Text("主题色", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = c.ink)
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {

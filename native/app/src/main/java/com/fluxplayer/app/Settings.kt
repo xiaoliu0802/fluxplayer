@@ -68,6 +68,7 @@ object AppSettings {
     var pauseAfterTrack by mutableStateOf(false)
     var mixWithOthers by mutableStateOf(false)
     var carLyric by mutableStateOf(false)     // 车载歌词：把当前歌词行写进媒体会话，HUD 才读得到
+    var bootAuto by mutableStateOf(false)     // 开机自启：车机开机后自动打开界面
     var eqOn by mutableStateOf(false)
     var eqGains by mutableStateOf("")
 
@@ -126,6 +127,7 @@ object AppSettings {
         pauseAfterTrack = p.getBoolean("pb.pauseafter", false)
         mixWithOthers = p.getBoolean("pb.mix", false)
         carLyric = p.getBoolean("pb.carlyric", false)
+        bootAuto = p.getBoolean("ui.boot", false)
         eqOn = p.getBoolean("eq.on", false)
         eqGains = p.getString("eq.gains", "").orEmpty()
         ovOn = p.getBoolean("ov.on", false)
@@ -180,6 +182,7 @@ object AppSettings {
             ?.putBoolean("pb.pauseafter", pauseAfterTrack)
             ?.putBoolean("pb.mix", mixWithOthers)
             ?.putBoolean("pb.carlyric", carLyric)
+            ?.putBoolean("ui.boot", bootAuto)
             ?.putBoolean("eq.on", eqOn)
             ?.putString("eq.gains", eqGains)
             ?.putBoolean("ov.on", ovOn)
