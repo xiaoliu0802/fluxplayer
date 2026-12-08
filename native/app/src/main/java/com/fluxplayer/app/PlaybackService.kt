@@ -43,6 +43,9 @@ class PlaybackService : MediaSessionService() {
     private var lyricJob: Job? = null
     private var baseMeta: MediaMetadata? = null
     private var appliedLine: String? = null
+    private var songKey: String? = null
+    // 改写前那一份原始元数据（封面、专辑都靠它），换歌回来时才能找回正确的
+    private val metaCache = HashMap<String, MediaMetadata>()
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -63,20 +66,29 @@ class PlaybackService : MediaSessionService() {
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            // 我们自己改歌词元数据也会走这里，靠 metadata 里的标记认出来，不能当成换歌去淡入淡出
-            if (mediaItem?.mediaMetadata?.extras?.getBoolean("flux.lyric") != true) {
-                fadingOut = false
-                val p = playerRef ?: return
+            // 自己改写歌词元数据也会走这里：只有同一首歌、同一个 id 才是自改，其余都当换歌
+            val marked = mediaItem?.mediaMetadata?.extras?.getBoolean("flux.lyric") == true
+            if (marked && mediaItem?.mediaId == songKey) {
+                castState()
+                return
+            }
+            fadingOut = false
+            val p = playerRef ?: return
+            if (!marked) {
                 if (AppSettings.fade) {
                     p.volume = 0f
                     fadeTo(1f, 700)
                 } else {
                     p.volume = 1f
                 }
-                baseMeta = mediaItem?.mediaMetadata
-                appliedLine = null
-                loadLyrics()
             }
+            // 换歌（包括切回之前播过、文字位已被改过的歌）都要重新认一首歌词
+            songKey = null
+            baseMeta = null
+            appliedLine = null
+            lyricLines = emptyList()
+            lyricFor = null
+            ensureSong(p)
             castState()
         }
 
@@ -89,7 +101,7 @@ class PlaybackService : MediaSessionService() {
             val p = playerRef ?: return
             if (playbackState == Player.STATE_READY) {
                 Eq.attach(p.audioSessionId)
-                if (AppSettings.carLyric && lyricLines.isEmpty()) loadLyrics()
+                if (AppSettings.carLyric) ensureSong(p)
             }
             if (AppSettings.balance) VolumeBalance.apply(p, true)
             castState()
@@ -169,7 +181,7 @@ class PlaybackService : MediaSessionService() {
     // ---- 车载歌词 ----
 
     /** 换歌后把这一首的歌词取回（服务自己取，界面关掉也能继续推）。 */
-    private fun loadLyrics() {
+    private fun loadLyrics(base: MediaMetadata) {
         val p = playerRef ?: return
         val item = p.currentMediaItem ?: return
         val id = item.mediaId
@@ -178,8 +190,8 @@ class PlaybackService : MediaSessionService() {
         lyricFor = id
         appliedLine = null
         if (!AppSettings.carLyric) return
-        val artist = item.mediaMetadata.artist?.toString().orEmpty()
-        val title = item.mediaMetadata.title?.toString().orEmpty()
+        val artist = base.artist?.toString().orEmpty()
+        val title = base.title?.toString().orEmpty()
         val dur = if (p.duration > 0) p.duration else 0L
         lyricJob = scope.launch {
             val lines = runCatching { LyricBook.load(Repo.api, id, artist, title, dur) }.getOrNull().orEmpty()
@@ -187,8 +199,38 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    /** 当前这首的原始元数据：没被改过就直接用并记住；被改过的从缓存或 extras 里拼回来。 */
+    private fun originalMeta(item: MediaItem): MediaMetadata {
+        val md = item.mediaMetadata
+        if (md.extras?.getBoolean("flux.lyric") != true) {
+            if (metaCache.size > 300) metaCache.clear()
+            metaCache[item.mediaId] = md
+            return md
+        }
+        metaCache[item.mediaId]?.let { return it }
+        return md.buildUpon()
+            .setTitle(md.extras?.getString("flux.baseTitle"))
+            .setArtist(md.extras?.getString("flux.baseArtist"))
+            .setAlbumTitle(md.extras?.getString("flux.baseAlbum"))
+            .setArtworkUri(md.extras?.getString("flux.baseArt")?.let { android.net.Uri.parse(it) })
+            .build()
+    }
+
+    /** 打完一拍先确认状态跟的是现在这首，不然会拿着上一首的封面和歌词去写。 */
+    private fun ensureSong(p: ExoPlayer) {
+        val item = p.currentMediaItem ?: return
+        val key = item.mediaId
+        if (key == songKey) return
+        songKey = key
+        val base = originalMeta(item)
+        baseMeta = base
+        appliedLine = null
+        loadLyrics(base)
+    }
+
     /** 250ms 一拍，当前行变了就把文字位换掉。 */
     private fun tickLyric(p: ExoPlayer) {
+        ensureSong(p)
         if (!AppSettings.carLyric) {
             restoreMeta()
             return
@@ -204,12 +246,14 @@ class PlaybackService : MediaSessionService() {
 
     private fun applyLine(text: String, p: ExoPlayer) {
         val item = p.currentMediaItem ?: return
-        if (baseMeta == null) baseMeta = item.mediaMetadata
+        if (baseMeta == null) baseMeta = originalMeta(item)
         val base = baseMeta ?: return
         val extras = android.os.Bundle(base.extras ?: android.os.Bundle()).apply {
             putBoolean("flux.lyric", true)
             putString("flux.baseTitle", base.title?.toString())
             putString("flux.baseArtist", base.artist?.toString())
+            putString("flux.baseAlbum", base.albumTitle?.toString())
+            putString("flux.baseArt", base.artworkUri?.toString())
         }
         val md = base.buildUpon().setTitle(text).setExtras(extras).build()
         runCatching {
@@ -250,7 +294,7 @@ class PlaybackService : MediaSessionService() {
         Eq.apply()
         if (!AppSettings.fade) p.volume = 1f
         if (AppSettings.carLyric) {
-            if (lyricLines.isEmpty()) loadLyrics()
+            ensureSong(p)
         } else {
             restoreMeta()
         }
