@@ -31,7 +31,22 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- 车机左侧系统栏的音乐键：按"系统音乐应用"找入口，原来指向爱趣听 -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.APP_MUSIC" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.MUSIC_PLAYER" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
         </activity>
+
+        <!-- 车机里可能记着爱趣听原来的类名，挂个别名接住这类按组件启动的调用 -->
+        <activity-alias
+            android:name="com.tencent.wecarflow.MainActivity"
+            android:targetActivity="com.fluxplayer.app.MainActivity"
+            android:exported="true" />
 
         <service
             android:name="com.fluxplayer.app.PlaybackService"
