@@ -208,6 +208,8 @@ class PlaybackService : MediaSessionService() {
         val base = baseMeta ?: return
         val extras = android.os.Bundle(base.extras ?: android.os.Bundle()).apply {
             putBoolean("flux.lyric", true)
+            putString("flux.baseTitle", base.title?.toString())
+            putString("flux.baseArtist", base.artist?.toString())
         }
         val md = base.buildUpon().setTitle(text).setExtras(extras).build()
         runCatching {

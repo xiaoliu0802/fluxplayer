@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 
@@ -71,10 +72,11 @@ object Now {
     }
 
     fun sync(player: Player) {
-        title = player.mediaMetadata.title?.toString().orEmpty()
-        artist = player.mediaMetadata.artist?.toString().orEmpty()
-        album = player.mediaMetadata.albumTitle?.toString().orEmpty()
-        artwork = player.mediaMetadata.artworkUri?.toString()
+        val md = player.mediaMetadata
+        title = baseTitleOf(md)
+        artist = baseArtistOf(md)
+        album = md.albumTitle?.toString().orEmpty()
+        artwork = md.artworkUri?.toString()
         playing = player.isPlaying
         buffering = player.playbackState == Player.STATE_BUFFERING
         duration = player.duration.coerceAtLeast(0L)
@@ -90,13 +92,28 @@ object Now {
             val item = player.getMediaItemAt(i)
             QueueEntry(
                 id = item.mediaId,
-                title = item.mediaMetadata.title?.toString().orEmpty(),
-                artist = item.mediaMetadata.artist?.toString().orEmpty(),
+                title = baseTitleOf(item.mediaMetadata),
+                artist = baseArtistOf(item.mediaMetadata),
                 durationMs = 0L,
                 album = item.mediaMetadata.albumTitle?.toString().orEmpty(),
                 artwork = item.mediaMetadata.artworkUri?.toString(),
             )
         }
+    }
+
+    /** 车载歌词把 title 换成了歌词行，界面仍要显示歌名：从 extras 里取回原值。 */
+    private fun baseTitleOf(md: MediaMetadata): String {
+        if (md.extras?.getBoolean("flux.lyric") == true) {
+            md.extras?.getString("flux.baseTitle")?.let { return it }
+        }
+        return md.title?.toString().orEmpty()
+    }
+
+    private fun baseArtistOf(md: MediaMetadata): String {
+        if (md.extras?.getBoolean("flux.lyric") == true) {
+            md.extras?.getString("flux.baseArtist")?.let { return it }
+        }
+        return md.artist?.toString().orEmpty()
     }
 
     fun resetPosition() {
