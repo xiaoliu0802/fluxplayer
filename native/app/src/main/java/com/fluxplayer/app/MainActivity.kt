@@ -3737,23 +3737,16 @@ fun CarPlayerScreen(
                     FlatBtn((58 * s).dp, { controller?.seekToPreviousMediaItem() }) {
                         Icon(Icons.Rounded.SkipPrevious, contentDescription = "上一首", tint = ink, modifier = Modifier.size((38 * s).dp))
                     }
-                    Surface(
-                        onClick = { if (Now.playing) controller?.pause() else controller?.play() },
-                        shape = CircleShape,
-                        color = c.accent,
-                        modifier = Modifier.size((94 * s).dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            if (Now.buffering) {
-                                CircProgress((34 * s).dp, Color.White)
-                            } else {
-                                Icon(
-                                    if (Now.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    contentDescription = "播放/暂停",
-                                    tint = Color.White,
-                                    modifier = Modifier.size((50 * s).dp),
-                                )
-                            }
+                    FlatBtn((94 * s).dp, { if (Now.playing) controller?.pause() else controller?.play() }) {
+                        if (Now.buffering) {
+                            CircProgress((34 * s).dp, ink)
+                        } else {
+                            Icon(
+                                if (Now.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = "播放/暂停",
+                                tint = ink,
+                                modifier = Modifier.size((50 * s).dp),
+                            )
                         }
                     }
                     FlatBtn((58 * s).dp, { controller?.seekToNextMediaItem() }) {
