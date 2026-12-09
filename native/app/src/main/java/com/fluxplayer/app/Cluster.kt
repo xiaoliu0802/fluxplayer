@@ -5,7 +5,9 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.SystemClock
 import android.util.Log
+import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.lang.reflect.Proxy
@@ -17,14 +19,15 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * 仪表盘桥。
+ * 车机数据桥，两条通道并存：
  *
- * 车机仪表盘那块"多媒体"是系统（安波福多屏服务）自己渲染的，第三方 App 只能把数据塞进去：
- * 反射拿到 MultiDisplayInterface → connect(回调) → getManager() → notifyValue(键, 数据类型对象)。
- * 数据对象是系统里的 MultiDisplayDataType$Xxx，反射 newInstance 后再按 setter 填。
+ * 1. Adayo 分享通道（桌面音乐卡片）——framework 里的 ShareDataManager，全系固件都有：
+ *    sendShareData(0, json) 推曲目，json 键 name/album/artist/status/durationTime/albumPath/play_mode/path；
+ *    sendShareData(0x13, {"currentTime":"mm:ss"}) 推进度。桌面上的"音乐卡片"分组件的监听器就吃这条。
  *
- * 键位：1 音源 / 17 播放状态 / 18 曲目 / 19 进度 / 113 封面文件。
- * 封面不能直接塞 Bitmap：先按约定传到仪表侧文件系统，再把文件号写给曲目和封面请求。
+ * 2. 安波福多屏通道（仪表盘）——只在装了 aptiv.core 共享库的固件上有，Adayo/华阳这套没有：
+ *    反射 MultiDisplayInterface → connect → getManager → notifyValue(键, 数据类型对象)。
+ *    拿不到类就静默关掉，不影响第 1 条。
  */
 object ClusterBridge {
 
@@ -58,6 +61,18 @@ object ClusterBridge {
     private var lastTrack: String? = null
     private var lastStatus: Int? = null
     private var lastTimeAt = 0L
+
+    /** Adayo 分享通道的状态（跟 aptiv 那条完全独立）。 */
+    private const val SD_MUSIC = 0
+    private const val SD_TIME = 0x13
+
+    @Volatile private var shareRef: Any? = null
+    @Volatile private var shareDead = false
+    @Volatile private var cardCoverPath: String? = null
+    private var cardKey: String? = null
+    private var cardStatus: Int? = null
+    private var cardCover: String? = null
+    private var cardSec = -1L
 
     fun attach(context: Context) {
         appCtx = context.applicationContext
@@ -126,6 +141,117 @@ object ClusterBridge {
         } catch (t: Throwable) {
             markDead(t)
         }
+    }
+
+    // ---------------- Adayo 分享通道（桌面音乐卡片） ----------------
+
+    /**
+     * 桌面卡片：曲目变了、播放状态变了、封面变成可用了，就把整条送一次；进度每秒送一次。
+     * 字段和取值格式都是照 USB 音乐服务 sendCurrentSourceInfo() 原样来的，时间统一 "mm:ss"。
+     */
+    fun pushCard(
+        title: String,
+        artist: String,
+        album: String,
+        artworkUrl: String?,
+        playing: Boolean,
+        positionMs: Long,
+        durationMs: Long,
+    ) {
+        val mgr = shareManager() ?: return
+        val key = "$title|$artist|$album"
+        val status = if (playing) 1 else 0
+        val cover = cardCoverPath
+        val url = artworkUrl.orEmpty()
+        if (key != cardKey || status != cardStatus || cover != cardCover) {
+            val first = key != cardKey
+            cardKey = key
+            cardStatus = status
+            cardCover = cover
+            sendMusic(mgr, title, artist, album, cover, playing, durationMs)
+            if (first && url.isNotEmpty()) {
+                cardCoverPath = null
+                io.execute { cacheCardCover(key, url) }
+            }
+        }
+        val sec = (positionMs / 1000).coerceAtLeast(0L)
+        if (sec != cardSec) {
+            cardSec = sec
+            sendTime(mgr, positionMs)
+        }
+    }
+
+    private fun shareManager(): Any? {
+        shareRef?.let { return it }
+        if (shareDead) return null
+        return try {
+            val cls = Class.forName("com.adayo.proxy.infrastructure.share.ShareDataManager")
+            val inst = cls.getMethod("getShareDataManager").invoke(null)
+            shareRef = inst
+            if (inst == null) Log.w(TAG, "ShareDataManager 为空")
+            inst
+        } catch (t: Throwable) {
+            shareDead = true
+            Log.i(TAG, "本机没有 Adayo 分享服务：${t.javaClass.simpleName}")
+            null
+        }
+    }
+
+    private fun sendMusic(
+        mgr: Any,
+        title: String,
+        artist: String,
+        album: String,
+        cover: String?,
+        playing: Boolean,
+        durationMs: Long,
+    ) {
+        val json = JSONObject()
+        json.put("name", title)
+        json.put("album", album)
+        json.put("artist", artist)
+        json.put("status", if (playing) "playing" else "pause")
+        json.put("durationTime", mmss(durationMs))
+        json.put("albumPath", cover ?: "")
+        json.put("albumPicPath", cover ?: "")
+        json.put("play_mode", 0)
+        json.put("path", "")
+        sendShare(mgr, SD_MUSIC, json.toString())
+    }
+
+    private fun sendTime(mgr: Any, positionMs: Long) {
+        val json = JSONObject()
+        json.put("currentTime", mmss(positionMs))
+        sendShare(mgr, SD_TIME, json.toString())
+    }
+
+    private fun sendShare(mgr: Any, id: Int, text: String) {
+        try {
+            mgr.javaClass
+                .getMethod("sendShareData", Int::class.javaPrimitiveType, String::class.java)
+                .invoke(mgr, id, text)
+        } catch (t: Throwable) {
+            shareDead = true
+            shareRef = null
+            Log.w(TAG, "分享推送失败：${t.javaClass.simpleName} ${t.message}")
+        }
+    }
+
+    /** 和 UsbMusicService 的 drationToMintime 一致：毫秒 → "mm:ss"，分钟不足两位补 0。 */
+    private fun mmss(ms: Long): String {
+        val total = (ms / 1000).coerceAtLeast(0L)
+        val min = total / 60
+        val sec = total % 60
+        return "%02d:%02d".format(min, sec)
+    }
+
+    /** 卡片封面只能给文件路径，所以把封面缩到 480 落成 App 外部目录里的一张 jpg。 */
+    private fun cacheCardCover(key: String, url: String) {
+        val bytes = loadCover(url) ?: return
+        val dir = appCtx?.getExternalFilesDir("card") ?: return
+        val file = File(dir, "cover.jpg")
+        if (!runCatching { file.writeBytes(bytes) }.isSuccess) return
+        if (cardKey == key) cardCoverPath = file.absolutePath
     }
 
     // ---------------- 连接 ----------------

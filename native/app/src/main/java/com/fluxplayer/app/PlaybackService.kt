@@ -302,6 +302,16 @@ class PlaybackService : MediaSessionService() {
         ClusterBridge.pushStatus(if (p.isPlaying) 2 else 1)
         val dur = if (p.duration > 0L && p.duration != C.TIME_UNSET) p.duration else 0L
         ClusterBridge.pushTime(p.currentPosition, dur)
+        // 桌面音乐卡片走 Adayo 分享通道，字段格式跟原厂 USB 音乐一致
+        ClusterBridge.pushCard(
+            base.title?.toString().orEmpty(),
+            base.artist?.toString().orEmpty(),
+            base.albumTitle?.toString().orEmpty(),
+            base.artworkUri?.toString(),
+            p.isPlaying,
+            p.currentPosition,
+            dur,
+        )
     }
 
     private fun applySettings() {
