@@ -245,13 +245,30 @@ object ClusterBridge {
         return "%02d:%02d".format(min, sec)
     }
 
-    /** 卡片封面只能给文件路径，所以把封面缩到 480 落成 App 外部目录里的一张 jpg。 */
+    /**
+     * 卡片封面只能给文件路径，所以把封面缩到 480 落成 App 外部目录里的一张 jpg。
+     *
+     * 文件名必须是"每首歌都不一样"的：AAOP_DeviceService 里 HS5003A_MeterDeviceFunc 的
+     * copyMyPic2Ota() 会把这张图拷到 /mnt/ota/media/N.png 再交给仪表，但它在拷之前先比
+     * mediaPicStr 和 albumpic 是否相同，相同就跳过 —— 固定叫 cover.jpg 的话只有第一首歌
+     * 的图会被送上去，后面所有歌都还是默认唱片。改名后每首歌都会重新拷一次。
+     */
     private fun cacheCardCover(key: String, url: String) {
         val bytes = loadCover(url) ?: return
         val dir = appCtx?.getExternalFilesDir("card") ?: return
-        val file = File(dir, "cover.jpg")
+        val seq = coverSeq.incrementAndGet()
+        val file = File(dir, "cover_$seq.jpg")
         if (!runCatching { file.writeBytes(bytes) }.isSuccess) return
+        // 系统进程（AAOP_DeviceService）要以自己的 uid 读这张图，显式放开读权限
+        runCatching { file.setReadable(true, false) }
         if (cardKey == key) cardCoverPath = file.absolutePath
+        // 只留最近 8 张，免得外部目录越堆越多
+        runCatching {
+            dir.listFiles { f -> f.isFile && f.name.startsWith("cover_") && f.name.endsWith(".jpg") }
+                ?.sortedByDescending { it.lastModified() }
+                ?.drop(8)
+                ?.forEach { it.delete() }
+        }
     }
 
     // ---------------- 连接 ----------------

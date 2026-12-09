@@ -43,6 +43,7 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -3733,7 +3734,7 @@ fun CarPlayerScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy((12 * s).dp, Alignment.CenterHorizontally),
                 ) {
-                    IconButton(onClick = { controller?.seekToPreviousMediaItem() }, modifier = Modifier.size((58 * s).dp)) {
+                    FlatBtn((58 * s).dp, { controller?.seekToPreviousMediaItem() }) {
                         Icon(Icons.Rounded.SkipPrevious, contentDescription = "上一首", tint = ink, modifier = Modifier.size((38 * s).dp))
                     }
                     Surface(
@@ -3755,11 +3756,11 @@ fun CarPlayerScreen(
                             }
                         }
                     }
-                    IconButton(onClick = { controller?.seekToNextMediaItem() }, modifier = Modifier.size((58 * s).dp)) {
+                    FlatBtn((58 * s).dp, { controller?.seekToNextMediaItem() }) {
                         Icon(Icons.Rounded.SkipNext, contentDescription = "下一首", tint = ink, modifier = Modifier.size((38 * s).dp))
                     }
                     Spacer(Modifier.width((16 * s).dp))
-                    IconButton(onClick = { cyclePlayMode(controller) }, modifier = Modifier.size((52 * s).dp)) {
+                    FlatBtn((52 * s).dp, { cyclePlayMode(controller) }) {
                         val modeIcon = when {
                             Now.shuffle -> Icons.Rounded.Shuffle
                             Now.repeatMode == Player.REPEAT_MODE_ONE -> Icons.Rounded.RepeatOne
@@ -3772,10 +3773,10 @@ fun CarPlayerScreen(
                             modifier = Modifier.size((30 * s).dp),
                         )
                     }
-                    IconButton(onClick = onQueue, modifier = Modifier.size((56 * s).dp)) {
+                    FlatBtn((56 * s).dp, onQueue) {
                         Icon(Icons.Rounded.QueueMusic, contentDescription = "播放列表", tint = dim, modifier = Modifier.size((30 * s).dp))
                     }
-                    IconButton(onClick = { showLyricSettings = true }, modifier = Modifier.size((52 * s).dp)) {
+                    FlatBtn((52 * s).dp, { showLyricSettings = true }) {
                         Icon(Icons.Rounded.Tune, contentDescription = "歌词设置", tint = dim, modifier = Modifier.size((28 * s).dp))
                     }
                 }
@@ -4740,7 +4741,7 @@ fun MiniAction(
     dim: Color,
     onClick: () -> Unit,
 ) {
-    IconButton(onClick = onClick, modifier = Modifier.size(40.dp)) {
+    FlatBtn(40.dp, onClick) {
         Icon(
             icon,
             contentDescription = label,
@@ -4748,6 +4749,18 @@ fun MiniAction(
             modifier = Modifier.size(23.dp),
         )
     }
+}
+
+/** 无涟漪、无悬停/焦点底框的图标按钮：车机上不再出现那圈方块。 */
+@Composable
+fun FlatBtn(size: Dp, onClick: () -> Unit, content: @Composable () -> Unit) {
+    val src = remember { MutableInteractionSource() }
+    Box(
+        Modifier
+            .size(size)
+            .clickable(interactionSource = src, indication = null, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { content() }
 }
 
 /** 顺序 → 随机 → 单曲循环 三态切换，循环并进随机按钮。 */
@@ -4788,10 +4801,7 @@ fun TransportBar(
             horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(
-                onClick = { controller?.seekToPreviousMediaItem() },
-                modifier = Modifier.size(48.dp),
-            ) {
+            FlatBtn(48.dp, { controller?.seekToPreviousMediaItem() }) {
                 Icon(Icons.Rounded.SkipPrevious, contentDescription = "上一首", tint = ink, modifier = Modifier.size(30.dp))
             }
             FilledIconButton(
@@ -4821,10 +4831,7 @@ fun TransportBar(
                     )
                 }
             }
-            IconButton(
-                onClick = { controller?.seekToNextMediaItem() },
-                modifier = Modifier.size(48.dp),
-            ) {
+            FlatBtn(48.dp, { controller?.seekToNextMediaItem() }) {
                 Icon(Icons.Rounded.SkipNext, contentDescription = "下一首", tint = ink, modifier = Modifier.size(30.dp))
             }
         }

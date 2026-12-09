@@ -53,6 +53,18 @@
             android:targetActivity="com.fluxplayer.app.MainActivity"
             android:exported="true" />
 
+        <!-- 左侧系统栏音符键 / SourceMng 切到 wecarflow 音源后，TxAdapter 会
+             startForegroundService(com.tencent.wecarflow/com.tencent.wecarflow.LastModeService)
+             action=com.tencent.wecarflow.action.LAST_MODE。缺这个组件，按钮点了就没反应。 -->
+        <service
+            android:name="com.tencent.wecarflow.LastModeService"
+            android:exported="true"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="com.tencent.wecarflow.action.LAST_MODE" />
+            </intent-filter>
+        </service>
+
         <service
             android:name="com.fluxplayer.app.PlaybackService"
             android:exported="true"
